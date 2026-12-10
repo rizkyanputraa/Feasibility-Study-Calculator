@@ -10,8 +10,8 @@ import type {
   SensitivityResult,
   ValidationErrors,
   YearlyCashFlow,
-} from '../types/feasibility';
-import { formatIndex, formatPercent, formatRupiah } from './formatters';
+} from '../types/feasibility.ts';
+import { formatIndex, formatPercent, formatRupiah } from './formatters.ts';
 
 /**
  * Ensures an array of numbers has exact target length, padding with fillValue.
