@@ -1,0 +1,415 @@
+import React, { useMemo, useState } from 'react';
+import {
+  BarChart,
+  Bar,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  ResponsiveContainer,
+  ReferenceLine,
+} from 'recharts';
+import { CheckCircle2, AlertCircle, RotateCcw, GitCompare } from 'lucide-react';
+import type { ProjectState, ScenarioConfig } from '../types/feasibility';
+import {
+  calculateScenarioComparison,
+  DEFAULT_SCENARIOS,
+} from '../utils/feasibilityEngine';
+import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
+import { InfoTooltip } from './InfoTooltip';
+
+interface ScenarioComparisonSectionProps {
+  state: ProjectState;
+  isDark: boolean;
+}
+
+const SCENARIO_STYLE: Record<
+  ScenarioConfig['key'],
+  {
+    accentText: string;
+    cardTint: string;
+    barColor: string;
+    badgeBg: string;
+  }
+> = {
+  pessimistic: {
+    accentText: 'text-[#C81E1E] dark:text-[#FF6961]',
+    cardTint:
+      'border-[#FF3B30]/30 bg-[#FEF2F2] dark:border-[#FF453A]/35 dark:bg-[#2B1416]',
+    barColor: '#FF453A',
+    badgeBg: 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]',
+  },
+  moderate: {
+    accentText: 'text-[#007AFF] dark:text-[#64D2FF]',
+    cardTint:
+      'border-[#007AFF]/35 bg-[#EFF6FF] dark:border-[#0A84FF]/40 dark:bg-[#112036]',
+    barColor: '#007AFF',
+    badgeBg: 'bg-[#007AFF]/15 text-[#005BBF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF]',
+  },
+  optimistic: {
+    accentText: 'text-[#15803D] dark:text-[#30D158]',
+    cardTint:
+      'border-[#34C759]/35 bg-[#EFFAF3] dark:border-[#30D158]/35 dark:bg-[#11281B]',
+    barColor: '#34C759',
+    badgeBg: 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]',
+  },
+};
+
+export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps> = ({
+  state,
+  isDark,
+}) => {
+  const [scenarios, setScenarios] = useState<ScenarioConfig[]>(DEFAULT_SCENARIOS);
+
+  const comparisons = useMemo(
+    () => calculateScenarioComparison(state, scenarios),
+    [state, scenarios],
+  );
+
+  const chartData = useMemo(
+    () =>
+      comparisons.map((item) => ({
+        name: item.config.label,
+        key: item.config.key,
+        NPV: Math.round(item.result.npv),
+      })),
+    [comparisons],
+  );
+
+  const isCustomized = useMemo(
+    () =>
+      scenarios.some(
+        (s, i) =>
+          s.revenueDeltaPct !== DEFAULT_SCENARIOS[i].revenueDeltaPct ||
+          s.opexDeltaPct !== DEFAULT_SCENARIOS[i].opexDeltaPct,
+      ),
+    [scenarios],
+  );
+
+  const updateScenarioDelta = (
+    key: ScenarioConfig['key'],
+    field: 'revenueDeltaPct' | 'opexDeltaPct',
+    rawValue: string,
+  ) => {
+    const parsed = rawValue === '' || rawValue === '-' ? 0 : Number(rawValue);
+    const clamped = Number.isFinite(parsed) ? Math.max(-80, Math.min(200, parsed)) : 0;
+    setScenarios((prev) =>
+      prev.map((item) => (item.key === key ? { ...item, [field]: clamped } : item)),
+    );
+  };
+
+  const axisTickColor = isDark ? '#94a3b8' : '#64748b';
+  const gridStrokeColor = isDark ? '#2C2C2E' : '#e2e8f0';
+  const tooltipStyle = {
+    borderRadius: '12px',
+    border: isDark ? '1px solid rgba(255,255,255,0.14)' : '1px solid rgba(0,0,0,0.08)',
+    backgroundColor: isDark ? '#1C1C1E' : '#ffffff',
+    color: isDark ? '#f8fafc' : '#0f172a',
+    fontSize: '12px',
+  };
+
+  return (
+    <div
+      data-testid="scenario-comparison-section"
+      className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 space-y-5 transition-colors"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-white/[0.08] pb-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#007AFF] to-[#00C7BE] text-white flex items-center justify-center shrink-0">
+            <GitCompare className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white flex items-center">
+              Perbandingan Skenario (Pesimis · Moderat · Optimis)
+              <InfoTooltip
+                term="Analisis Tiga Skenario"
+                description="Membandingkan ketahanan finansial proyek sekaligus pada kondisi konservatif (Pesimis), dasar (Moderat), dan ekspansif (Optimis)."
+              />
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Bandingkan NPV, IRR, Payback Period, dan Profitability Index dalam tiga skenario bisnis sekaligus. Persentase perubahan bisa disesuaikan.
+            </p>
+          </div>
+        </div>
+
+        {isCustomized && (
+          <button
+            type="button"
+            onClick={() => setScenarios(DEFAULT_SCENARIOS)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] text-xs font-medium text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Reset Skenario Default</span>
+          </button>
+        )}
+      </div>
+
+      {/* 3 Scenario Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {comparisons.map(({ config, result: sRes }) => {
+          const style = SCENARIO_STYLE[config.key];
+          const isModerate = config.key === 'moderate';
+          return (
+            <div
+              key={config.key}
+              data-testid={`scenario-card-${config.key}`}
+              className={`rounded-2xl border p-4 space-y-3 transition-colors ${style.cardTint}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-sm font-bold ${style.accentText}`}>
+                  {config.label}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                    sRes.overallFeasible
+                      ? 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                      : 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]'
+                  }`}
+                >
+                  {sRes.overallFeasible ? (
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="w-3 h-3" aria-hidden="true" />
+                  )}
+                  <span>{sRes.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</span>
+                </span>
+              </div>
+
+              <div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  Net Present Value (NPV)
+                </span>
+                <span className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                  {formatRupiah(sRes.npv)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08] text-xs">
+                <div>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">IRR</span>
+                  <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                    {sRes.irr.value !== null ? formatPercent(sRes.irr.value, 1) : '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">PI</span>
+                  <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                    {formatIndex(sRes.pi)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Payback</span>
+                  <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white truncate block">
+                    {sRes.simplePayback.achieved
+                      ? `${sRes.simplePayback.years}t ${sRes.simplePayback.months}b`
+                      : 'Tidak'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Editable assumptions for Pesimis & Optimis */}
+              <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    htmlFor={`scen-rev-${config.key}`}
+                    className="block text-[10px] font-medium text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    Pendapatan (%)
+                  </label>
+                  <input
+                    id={`scen-rev-${config.key}`}
+                    type="number"
+                    disabled={isModerate}
+                    value={config.revenueDeltaPct}
+                    onChange={(e) =>
+                      updateScenarioDelta(config.key, 'revenueDeltaPct', e.target.value)
+                    }
+                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={`scen-opex-${config.key}`}
+                    className="block text-[10px] font-medium text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    Biaya Ops (%)
+                  </label>
+                  <input
+                    id={`scen-opex-${config.key}`}
+                    type="number"
+                    disabled={isModerate}
+                    value={config.opexDeltaPct}
+                    onChange={(e) =>
+                      updateScenarioDelta(config.key, 'opexDeltaPct', e.target.value)
+                    }
+                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Comparison Table + Bar Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <div className="lg:col-span-7 overflow-x-auto border border-black/[0.06] dark:border-white/[0.1] rounded-2xl">
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
+                <th className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
+                  Indikator
+                </th>
+                {comparisons.map(({ config }) => (
+                  <th
+                    key={config.key}
+                    className="py-2.5 px-3 text-right font-semibold whitespace-nowrap"
+                  >
+                    {config.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+              <tr>
+                <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  Asumsi Pendapatan / Biaya
+                </td>
+                {comparisons.map(({ config }) => (
+                  <td
+                    key={config.key}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                  >
+                    {config.revenueDeltaPct >= 0 ? `+${config.revenueDeltaPct}%` : `${config.revenueDeltaPct}%`}{' '}
+                    /{' '}
+                    {config.opexDeltaPct >= 0 ? `+${config.opexDeltaPct}%` : `${config.opexDeltaPct}%`}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td className="py-2 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                  Net Present Value (NPV)
+                </td>
+                {comparisons.map(({ config, result: sRes }) => (
+                  <td
+                    key={config.key}
+                    className={`py-2 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                      sRes.npv > 0
+                        ? 'text-[#15803D] dark:text-[#30D158]'
+                        : 'text-[#C81E1E] dark:text-[#FF6961]'
+                    }`}
+                  >
+                    {formatRupiah(sRes.npv)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  IRR
+                </td>
+                {comparisons.map(({ config, result: sRes }) => (
+                  <td
+                    key={config.key}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                  >
+                    {sRes.irr.value !== null ? formatPercent(sRes.irr.value) : 'Tidak ditemukan'}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  Payback Sederhana
+                </td>
+                {comparisons.map(({ config, result: sRes }) => (
+                  <td
+                    key={config.key}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                  >
+                    {sRes.simplePayback.formatted}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  Payback Terdiskonto
+                </td>
+                {comparisons.map(({ config, result: sRes }) => (
+                  <td
+                    key={config.key}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                  >
+                    {sRes.discountedPayback.formatted}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  Profitability Index (PI)
+                </td>
+                {comparisons.map(({ config, result: sRes }) => (
+                  <td
+                    key={config.key}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                  >
+                    {formatIndex(sRes.pi)}
+                  </td>
+                ))}
+              </tr>
+              <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70">
+                <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                  Status Kelayakan
+                </td>
+                {comparisons.map(({ config, result: sRes }) => (
+                  <td key={config.key} className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <span
+                      className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                        sRes.overallFeasible
+                          ? 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
+                          : 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]'
+                      }`}
+                    >
+                      {sRes.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}
+                    </span>
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="lg:col-span-5">
+          <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+            Grafik Perbandingan NPV Antar Skenario
+          </p>
+          <div className="h-[240px] w-full" data-testid="chart-scenario-npv">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} margin={{ top: 10, right: 12, left: 10, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
+                <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                <YAxis
+                  tick={{ fontSize: 11, fill: axisTickColor }}
+                  width={78}
+                  tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+                />
+                <ReferenceLine y={0} stroke={isDark ? '#64748b' : '#94a3b8'} />
+                <RechartsTooltip
+                  formatter={(value) => formatRupiah(Number(value ?? 0))}
+                  contentStyle={tooltipStyle}
+                />
+                <Bar dataKey="NPV" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                  {chartData.map((entry) => (
+                    <Cell
+                      key={entry.key}
+                      fill={SCENARIO_STYLE[entry.key as ScenarioConfig['key']].barColor}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

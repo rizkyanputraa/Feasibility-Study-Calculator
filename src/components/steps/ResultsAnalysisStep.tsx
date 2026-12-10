@@ -1,0 +1,1059 @@
+import React, { useMemo, useState } from 'react';
+import {
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  Legend,
+  ResponsiveContainer,
+  ReferenceLine,
+} from 'recharts';
+import {
+  CheckCircle2,
+  AlertCircle,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Printer,
+  RotateCcw,
+  ChevronRight,
+  SlidersHorizontal,
+  TrendingUp,
+  Layers,
+  Receipt,
+  ShieldAlert,
+  Pencil,
+} from 'lucide-react';
+import type { FeasibilityResult, ProjectState, RiskLevel } from '../../types/feasibility';
+import { calculateSensitivityResult } from '../../utils/feasibilityEngine';
+import { exportToCsv, exportToExcel, exportToPdf } from '../../utils/exportUtils';
+import { formatIndex, formatPercent, formatRupiah } from '../../utils/formatters';
+import { InfoTooltip } from '../InfoTooltip';
+import { ScenarioComparisonSection } from '../ScenarioComparisonSection';
+
+const RISK_LEVEL_BADGE: Record<RiskLevel, string> = {
+  Rendah: 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]',
+  Sedang: 'bg-[#FF9500]/15 text-[#B45309] dark:bg-[#FF9F0A]/20 dark:text-[#FBBF24]',
+  Tinggi: 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]',
+};
+
+interface ResultsAnalysisStepProps {
+  state: ProjectState;
+  result: FeasibilityResult;
+  isDark: boolean;
+  onNavigateStep: (step: number) => void;
+}
+
+export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
+  state,
+  result,
+  isDark,
+  onNavigateStep,
+}) => {
+  const [revenueDeltaPct, setRevenueDeltaPct] = useState<number>(0);
+  const [opexDeltaPct, setOpexDeltaPct] = useState<number>(0);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
+
+  const handleDownloadPdf = () => {
+    exportToPdf(state, result);
+    setExportMessage('Laporan PDF berhasil dibuat dan diunduh.');
+    window.setTimeout(() => setExportMessage(null), 4000);
+  };
+
+  const handleBrowserPrint = () => {
+    const inIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+    try {
+      window.print();
+      if (inIframe) {
+        setExportMessage(
+          'Jika dialog cetak tidak muncul di pratinjau, gunakan tombol "Unduh PDF" di samping.',
+        );
+        window.setTimeout(() => setExportMessage(null), 5000);
+      }
+    } catch {
+      setExportMessage(
+        'Browser membatasi cetak langsung; gunakan tombol "Unduh PDF" untuk menyimpan laporan.',
+      );
+      window.setTimeout(() => setExportMessage(null), 5000);
+    }
+  };
+
+  const sensitivity = useMemo(
+    () => calculateSensitivityResult(state, revenueDeltaPct, opexDeltaPct),
+    [state, revenueDeltaPct, opexDeltaPct],
+  );
+
+  const npvDelta = sensitivity.npv - result.npv;
+
+  // Chart 1: Pendapatan vs Biaya Operasional per Tahun (Years 1..N)
+  const revenueVsCostData = useMemo(
+    () =>
+      result.cashFlows
+        .filter((cf) => cf.yearIndex >= 1)
+        .map((cf) => ({
+          name: `Thn ${cf.yearIndex}`,
+          calendarYear: cf.calendarYear,
+          Pendapatan: Math.round(cf.totalRevenue),
+          'Biaya Operasional': Math.round(cf.totalOpex),
+          'Laba Bersih': Math.round(cf.netIncome),
+        })),
+    [result.cashFlows],
+  );
+
+  // Chart 2: Arus Kas Kumulatif (Years 0..N)
+  const cumulativeCashFlowData = useMemo(
+    () =>
+      result.cashFlows.map((cf) => ({
+        name: `Thn ${cf.yearIndex}`,
+        yearIndex: cf.yearIndex,
+        'Arus Kas Kumulatif': Math.round(cf.cumulativeCashFlow),
+        'PV Kumulatif': Math.round(cf.cumulativePv),
+      })),
+    [result.cashFlows],
+  );
+
+  const simplePaybackChartLabel = useMemo(() => {
+    if (!result.simplePayback.achieved || result.simplePayback.totalYears === null) {
+      return null;
+    }
+    const nearestYear = Math.min(
+      state.general.duration,
+      Math.max(0, Math.ceil(result.simplePayback.totalYears)),
+    );
+    return `Thn ${nearestYear}`;
+  }, [result.simplePayback, state.general.duration]);
+
+  const revenueItemNames = state.revenues.map((r) => r.name || 'Sumber Pendapatan');
+  const opexItemNames = state.opex.map((o) => o.name || 'Biaya Operasional');
+
+  const pillarCards = [
+    {
+      step: 1,
+      title: 'Parameter Umum',
+      metric: `${state.general.duration} Thn · WACC ${formatPercent(state.general.discountRate, 1)}`,
+      icon: SlidersHorizontal,
+      iconBg: 'bg-gradient-to-br from-[#007AFF] to-[#5856D6]',
+      tint: 'hover:border-[#007AFF]/50 dark:hover:border-[#0A84FF]/50',
+    },
+    {
+      step: 2,
+      title: 'Total Pendapatan',
+      metric: formatRupiah(result.totalRevenueNominal, { compact: true }),
+      icon: TrendingUp,
+      iconBg: 'bg-gradient-to-br from-[#10B981] to-[#0D9488]',
+      tint: 'hover:border-[#10B981]/50 dark:hover:border-[#34D399]/50',
+    },
+    {
+      step: 3,
+      title: 'Total Investasi',
+      metric: formatRupiah(result.totalInvestmentNominal, { compact: true }),
+      icon: Layers,
+      iconBg: 'bg-gradient-to-br from-[#F59E0B] to-[#EA580C]',
+      tint: 'hover:border-[#F59E0B]/50 dark:hover:border-[#FBBF24]/50',
+    },
+    {
+      step: 4,
+      title: 'Biaya Operasional',
+      metric: formatRupiah(result.totalOpexNominal, { compact: true }),
+      icon: Receipt,
+      iconBg: 'bg-gradient-to-br from-[#8B5CF6] to-[#EC4899]',
+      tint: 'hover:border-[#8B5CF6]/50 dark:hover:border-[#A78BFA]/50',
+    },
+  ];
+
+  const axisTickColor = isDark ? '#94a3b8' : '#64748b';
+  const gridStrokeColor = isDark ? '#2C2C2E' : '#e2e8f0';
+  const tooltipStyle = {
+    borderRadius: '12px',
+    border: isDark ? '1px solid rgba(255,255,255,0.14)' : '1px solid rgba(0,0,0,0.08)',
+    backgroundColor: isDark ? '#1C1C1E' : '#ffffff',
+    color: isDark ? '#f8fafc' : '#0f172a',
+    fontSize: '12px',
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Colorful Executive Verdict Card (No Photos) */}
+      <div className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none overflow-hidden transition-colors">
+        <div
+          className={`relative p-5 sm:p-6 text-white overflow-hidden ${
+            result.overallFeasible
+              ? 'bg-gradient-to-br from-[#0F766E] via-[#059669] to-[#0284C7]'
+              : 'bg-gradient-to-br from-[#BE123C] via-[#E11D48] to-[#EA580C]'
+          }`}
+        >
+          {/* Decorative geometric gradient orbs */}
+          <div
+            aria-hidden="true"
+            className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-white/10 pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-white/10 pointer-events-none"
+          />
+
+          <div className="relative z-10 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-white/90">
+                Laporan Studi Kelayakan · {state.general.baseYear}–
+                {state.general.baseYear + state.general.duration}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-white">
+                {result.overallFeasible ? (
+                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{result.overallFeasible ? 'PROYEK LAYAK' : 'TIDAK LAYAK'}</span>
+              </span>
+            </div>
+
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div className="min-w-0">
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white truncate">
+                  {state.general.projectName.trim() || 'Laporan Kelayakan Proyek'}
+                </h2>
+                <p className="text-xs sm:text-sm text-white/90 mt-1 font-mono tabular-nums">
+                  NPV {formatRupiah(result.npv)} · IRR{' '}
+                  {result.irr.value !== null ? formatPercent(result.irr.value) : '—'} · Payback{' '}
+                  {result.simplePayback.formatted}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => exportToExcel(state, result)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/95 text-slate-900 text-xs font-semibold hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#15803D]" aria-hidden="true" />
+                  <span>Ekspor Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportToCsv(state, result)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/95 text-slate-900 text-xs font-semibold hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-[#007AFF]" aria-hidden="true" />
+                  <span>Ekspor CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white text-slate-900 text-xs font-semibold hover:bg-slate-50 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-[#C81E1E]" aria-hidden="true" />
+                  <span>Unduh PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBrowserPrint}
+                  aria-label="Cetak halaman via dialog browser"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-slate-900/85 text-white text-xs font-semibold hover:bg-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" aria-hidden="true" />
+                  <span>Cetak</span>
+                </button>
+              </div>
+            </div>
+
+            {exportMessage && (
+              <div
+                role="status"
+                className="rounded-xl bg-black/25 backdrop-blur-sm px-3.5 py-2 text-xs text-white font-medium"
+              >
+                {exportMessage}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Automatic Conclusion Paragraph & Aggregates */}
+        <div className="p-5 sm:p-6 space-y-5">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1.5">
+              Kesimpulan Analisis Otomatis
+            </h3>
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+              {result.conclusion}
+            </p>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 dark:border-white/[0.08] grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            <div>
+              <span className="text-slate-500 dark:text-slate-400 block">Total Investasi Nominal</span>
+              <span className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                {formatRupiah(result.totalInvestmentNominal)}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 dark:text-slate-400 block">
+                Total Pendapatan ({state.general.duration} Thn)
+              </span>
+              <span className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                {formatRupiah(result.totalRevenueNominal)}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 dark:text-slate-400 block">
+                Total Biaya Operasional ({state.general.duration} Thn)
+              </span>
+              <span className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                {formatRupiah(result.totalOpexNominal)}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500 dark:text-slate-400 block">
+                Total Laba Bersih Kumulatif
+              </span>
+              <span
+                className={`text-sm font-bold font-mono tabular-nums ${
+                  result.totalNetProfitNominal >= 0
+                    ? 'text-[#15803D] dark:text-[#30D158]'
+                    : 'text-[#C81E1E] dark:text-[#FF6961]'
+                }`}
+              >
+                {formatRupiah(result.totalNetProfitNominal)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Colorful Interactive 4-Pillar Quick Jump Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {pillarCards.map((pillar) => {
+          const IconComponent = pillar.icon;
+          return (
+            <button
+              key={pillar.step}
+              type="button"
+              onClick={() => onNavigateStep(pillar.step)}
+              className={`group text-left bg-white dark:bg-[#1C1C1E] rounded-2xl border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-none p-3.5 sm:p-4 flex items-center gap-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] ${pillar.tint}`}
+            >
+              <div
+                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl ${pillar.iconBg} text-white flex items-center justify-center shrink-0 shadow-sm`}
+              >
+                <IconComponent className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                  {pillar.title}
+                </span>
+                <span className="block text-xs sm:text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white truncate mt-0.5">
+                  {pillar.metric}
+                </span>
+              </div>
+              <ChevronRight
+                className="w-4 h-4 text-slate-400 group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] shrink-0 transition-colors"
+                aria-hidden="true"
+              />
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Charts Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Chart (a): Pendapatan vs Biaya per Tahun */}
+        <div className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 transition-colors">
+          <div className="mb-4">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              Pendapatan vs Biaya Operasional per Tahun
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Perbandingan arus pendapatan tahunan, biaya operasional, dan laba bersih (Tahun 1–
+              {state.general.duration}).
+            </p>
+          </div>
+          <div className="h-[300px] w-full" data-testid="chart-revenue-cost">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={revenueVsCostData} margin={{ top: 10, right: 12, left: 10, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
+                <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                <YAxis
+                  tick={{ fontSize: 11, fill: axisTickColor }}
+                  width={78}
+                  tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+                />
+                <RechartsTooltip
+                  formatter={(value) => formatRupiah(Number(value ?? 0))}
+                  labelFormatter={(label) => `Periode ${label}`}
+                  contentStyle={tooltipStyle}
+                />
+                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Bar
+                  dataKey="Pendapatan"
+                  fill="#34C759"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                />
+                <Bar
+                  dataKey="Biaya Operasional"
+                  fill="#FF9500"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                />
+                <Bar
+                  dataKey="Laba Bersih"
+                  fill="#007AFF"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive={false}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Chart (b): Arus Kas Kumulatif + Payback Marker */}
+        <div className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 transition-colors">
+          <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                Arus Kas Kumulatif & Titik Payback
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Kurva pemulihan modal nominal dan terdiskonto (Present Value) dari Tahun 0 hingga Tahun{' '}
+                {state.general.duration}.
+              </p>
+            </div>
+            {result.simplePayback.achieved && (
+              <span className="text-xs font-semibold text-[#15803D] dark:text-[#30D158] font-mono tabular-nums">
+                Titik impas: {result.simplePayback.formatted}
+              </span>
+            )}
+          </div>
+          <div className="h-[300px] w-full" data-testid="chart-cumulative-cf">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart
+                data={cumulativeCashFlowData}
+                margin={{ top: 10, right: 16, left: 10, bottom: 5 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
+                <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                <YAxis
+                  tick={{ fontSize: 11, fill: axisTickColor }}
+                  width={78}
+                  tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+                />
+                <RechartsTooltip
+                  formatter={(value) => formatRupiah(Number(value ?? 0))}
+                  labelFormatter={(label) => `Akhir ${label}`}
+                  contentStyle={tooltipStyle}
+                />
+                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <ReferenceLine y={0} stroke={isDark ? '#64748b' : '#94a3b8'} strokeDasharray="4 4" />
+                {simplePaybackChartLabel && (
+                  <ReferenceLine
+                    x={simplePaybackChartLabel}
+                    stroke="#34C759"
+                    strokeDasharray="3 3"
+                    label={{
+                      value: `Payback: ${result.simplePayback.formatted}`,
+                      position: 'insideTopRight',
+                      fill: isDark ? '#30D158' : '#15803D',
+                      fontSize: 11,
+                    }}
+                  />
+                )}
+                <Line
+                  type="monotone"
+                  dataKey="Arus Kas Kumulatif"
+                  stroke="#34C759"
+                  strokeWidth={2.5}
+                  dot={{ r: 3.5 }}
+                  isAnimationActive={false}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="PV Kumulatif"
+                  stroke="#AF52DE"
+                  strokeWidth={2}
+                  strokeDasharray="5 3"
+                  dot={{ r: 3 }}
+                  isAnimationActive={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Analisis Sensitivitas */}
+      <div className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 transition-colors">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-white/[0.08] pb-4 mb-5">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white flex items-center">
+              Analisis Sensitivitas (Simulasi ±30%)
+              <InfoTooltip
+                term="Analisis Sensitivitas"
+                description="Menguji ketahanan kelayakan proyek jika realisasi pendapatan lebih rendah/tinggi atau biaya operasional membengkak/hemat hingga ±30%."
+              />
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Geser slider untuk melihat dampak perubahan pendapatan dan biaya operasional terhadap NPV dan IRR secara langsung.
+            </p>
+          </div>
+          {(revenueDeltaPct !== 0 || opexDeltaPct !== 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setRevenueDeltaPct(0);
+                setOpexDeltaPct(0);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] text-xs font-medium text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Kembalikan ke 0%</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-6 space-y-5">
+            <div>
+              <div className="flex items-center justify-between text-sm mb-1.5">
+                <label htmlFor="sens-revenue" className="font-medium text-slate-800 dark:text-slate-200">
+                  Perubahan Pendapatan
+                </label>
+                <span className="font-mono tabular-nums font-semibold text-[#15803D] dark:text-[#30D158]">
+                  {revenueDeltaPct > 0 ? `+${revenueDeltaPct}%` : `${revenueDeltaPct}%`}
+                </span>
+              </div>
+              <input
+                id="sens-revenue"
+                type="range"
+                min={-30}
+                max={30}
+                step={1}
+                value={revenueDeltaPct}
+                onChange={(e) => setRevenueDeltaPct(Number(e.target.value))}
+                className="w-full accent-[#34C759] cursor-pointer"
+              />
+              <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-1">
+                <span>-30%</span>
+                <span>0% (Dasar)</span>
+                <span>+30%</span>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-sm mb-1.5">
+                <label htmlFor="sens-opex" className="font-medium text-slate-800 dark:text-slate-200">
+                  Perubahan Biaya Operasional
+                </label>
+                <span className="font-mono tabular-nums font-semibold text-[#D97706] dark:text-[#FBBF24]">
+                  {opexDeltaPct > 0 ? `+${opexDeltaPct}%` : `${opexDeltaPct}%`}
+                </span>
+              </div>
+              <input
+                id="sens-opex"
+                type="range"
+                min={-30}
+                max={30}
+                step={1}
+                value={opexDeltaPct}
+                onChange={(e) => setOpexDeltaPct(Number(e.target.value))}
+                className="w-full accent-[#FF9500] cursor-pointer"
+              />
+              <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-1">
+                <span>-30%</span>
+                <span>0% (Dasar)</span>
+                <span>+30%</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div
+              data-testid="sensitivity-npv"
+              className={`rounded-2xl border p-3.5 ${
+                sensitivity.npv > 0
+                  ? 'border-[#34C759]/35 bg-[#EFFAF3] dark:border-[#30D158]/35 dark:bg-[#11281B]'
+                  : 'border-[#FF3B30]/35 bg-[#FEF2F2] dark:border-[#FF453A]/35 dark:bg-[#2B1416]'
+              }`}
+            >
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">NPV Skenario</span>
+              <span className="mt-1 block text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                {formatRupiah(sensitivity.npv)}
+              </span>
+              <span className="mt-1 block text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                Selisih: {npvDelta >= 0 ? '+' : ''}
+                {formatRupiah(npvDelta)}
+              </span>
+            </div>
+
+            <div
+              data-testid="sensitivity-irr"
+              className={`rounded-2xl border p-3.5 ${
+                sensitivity.irr.value !== null &&
+                sensitivity.irr.value > state.general.discountRate
+                  ? 'border-[#34C759]/35 bg-[#EFFAF3] dark:border-[#30D158]/35 dark:bg-[#11281B]'
+                  : 'border-[#FF3B30]/35 bg-[#FEF2F2] dark:border-[#FF453A]/35 dark:bg-[#2B1416]'
+              }`}
+            >
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">IRR Skenario</span>
+              <span className="mt-1 block text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                {sensitivity.irr.value !== null
+                  ? formatPercent(sensitivity.irr.value)
+                  : 'Tidak ditemukan'}
+              </span>
+              <span className="mt-1 block text-[11px] text-slate-600 dark:text-slate-300">
+                WACC: {formatPercent(state.general.discountRate, 1)}
+              </span>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3.5 ${
+                sensitivity.overallFeasible
+                  ? 'border-[#34C759]/35 bg-[#EFFAF3] dark:border-[#30D158]/35 dark:bg-[#11281B]'
+                  : 'border-[#FF3B30]/35 bg-[#FEF2F2] dark:border-[#FF453A]/35 dark:bg-[#2B1416]'
+              }`}
+            >
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">Status Skenario</span>
+              <span
+                className={`mt-1 inline-flex items-center gap-1 text-sm font-bold ${
+                  sensitivity.overallFeasible
+                    ? 'text-[#15803D] dark:text-[#30D158]'
+                    : 'text-[#C81E1E] dark:text-[#FF6961]'
+                }`}
+              >
+                {sensitivity.overallFeasible ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#34C759] dark:text-[#30D158]" aria-hidden="true" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A]" aria-hidden="true" />
+                )}
+                <span>{sensitivity.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</span>
+              </span>
+              <span className="mt-1 block text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                PI: {formatIndex(sensitivity.pi)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Perbandingan Skenario (Pesimis, Moderat, Optimis) */}
+      <ScenarioComparisonSection state={state} isDark={isDark} />
+
+      {/* Ringkasan Catatan Asumsi & Profil Risiko */}
+      <div
+        data-testid="results-notes-card"
+        className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 space-y-4 transition-colors"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-white/[0.08] pb-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#5856D6] to-[#AF52DE] text-white flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                Catatan Asumsi Bisnis & Profil Risiko
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Otomatis disertakan saat mengekspor ke Excel dan mencetak laporan PDF.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateStep(1)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] text-xs font-medium text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Ubah Asumsi & Risiko</span>
+          </button>
+        </div>
+
+        {!state.notes ||
+        (!state.notes.businessAssumptions.trim() &&
+          !state.notes.targetMarket.trim() &&
+          state.notes.risks.length === 0) ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Belum ada catatan asumsi atau profil risiko yang diisi. Klik &ldquo;Ubah Asumsi & Risiko&rdquo; untuk melengkapi proposal PDF Anda.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {(state.notes.businessAssumptions.trim() || state.notes.targetMarket.trim()) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {state.notes.businessAssumptions.trim() && (
+                  <div className="rounded-2xl bg-[#F9F9FB] dark:bg-[#2C2C2E]/60 border border-black/[0.04] dark:border-white/[0.06] p-3.5">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 block mb-1">
+                      Asumsi Utama Bisnis
+                    </span>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {state.notes.businessAssumptions}
+                    </p>
+                  </div>
+                )}
+                {state.notes.targetMarket.trim() && (
+                  <div className="rounded-2xl bg-[#F9F9FB] dark:bg-[#2C2C2E]/60 border border-black/[0.04] dark:border-white/[0.06] p-3.5">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 block mb-1">
+                      Target Pasar & Strategi
+                    </span>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {state.notes.targetMarket}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {state.notes.risks.length > 0 && (
+              <div className="overflow-x-auto border border-black/[0.06] dark:border-white/[0.1] rounded-2xl">
+                <table className="w-full border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
+                      <th className="py-2 px-3 text-left font-semibold">Risiko Bisnis</th>
+                      <th className="py-2 px-3 text-center font-semibold w-28">Dampak</th>
+                      <th className="py-2 px-3 text-left font-semibold">Rencana Mitigasi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                    {state.notes.risks.map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-2 px-3 text-slate-800 dark:text-slate-200 font-medium">
+                          {item.risk || '—'}
+                        </td>
+                        <td className="py-2 px-3 text-center">
+                          <span
+                            className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[item.level]}`}
+                          >
+                            {item.level}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">
+                          {item.mitigation || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Tabel Proyeksi Arus Kas Lengkap */}
+      <div className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 transition-colors">
+        <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              Tabel Proyeksi Arus Kas per Tahun
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Rincian lengkap pendapatan per sumber, biaya per item, EBITDA, pajak, investasi, arus kas bersih, dan nilai sekarang (PV). Geser ke samping pada layar kecil.
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-black/[0.06] dark:border-white/[0.1] rounded-2xl">
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
+                <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-3 text-left font-semibold whitespace-nowrap min-w-[230px] border-r border-slate-200 dark:border-white/[0.1]">
+                  Komponen Proyeksi
+                </th>
+                {result.cashFlows.map((cf) => (
+                  <th
+                    key={cf.yearIndex}
+                    className="py-2.5 px-3 text-right font-semibold whitespace-nowrap min-w-[135px]"
+                  >
+                    <div>Thn {cf.yearIndex}</div>
+                    <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                      {cf.calendarYear}
+                    </div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {revenueItemNames.map((name, idx) => (
+                <tr key={`rev-row-${idx}`} className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                    Pendapatan: {name}
+                  </td>
+                  {result.cashFlows.map((cf) => (
+                    <td
+                      key={cf.yearIndex}
+                      className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      {formatRupiah(cf.revenuesBySource[idx]?.amount ?? 0)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
+                  Total Pendapatan
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                  >
+                    {formatRupiah(cf.totalRevenue)}
+                  </td>
+                ))}
+              </tr>
+
+              {opexItemNames.map((name, idx) => (
+                <tr key={`opex-row-${idx}`} className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                    Biaya: {name}
+                  </td>
+                  {result.cashFlows.map((cf) => (
+                    <td
+                      key={cf.yearIndex}
+                      className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                    >
+                      {formatRupiah(cf.opexByItem[idx]?.amount ?? 0)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              {state.general.enableRevenueSharing && (
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-[#7E22CE] dark:text-[#D8B4FE] whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                    Biaya: Revenue Sharing ({formatPercent(state.general.revenueSharingRate ?? 0, 1)} Pend. Kotor)
+                  </td>
+                  {result.cashFlows.map((cf) => (
+                    <td
+                      key={cf.yearIndex}
+                      className="py-2 px-3 text-right font-mono tabular-nums text-[#7E22CE] dark:text-[#D8B4FE] whitespace-nowrap"
+                    >
+                      {formatRupiah(cf.revenueSharing)}
+                    </td>
+                  ))}
+                </tr>
+              )}
+              <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
+                  Total Biaya Operasional
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                  >
+                    {formatRupiah(cf.totalOpex)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="font-semibold hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  <span className="inline-flex items-center">
+                    EBITDA
+                    <InfoTooltip
+                      term="EBITDA"
+                      description="Laba sebelum bunga, pajak, dan penyusutan (Total Pendapatan dikurangi Total Biaya Operasional)."
+                    />
+                  </span>
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                  >
+                    {formatRupiah(cf.ebitda)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  Penyusutan (Garis Lurus)
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                  >
+                    {formatRupiah(cf.depreciation)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  Laba Kena Pajak
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      cf.taxableIncome < 0
+                        ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                        : 'text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    {formatRupiah(cf.taxableIncome)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  Pajak Penghasilan ({state.general.taxRate}%)
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                  >
+                    {formatRupiah(cf.tax)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
+                  Laba Bersih
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      cf.netIncome < 0
+                        ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                        : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    {formatRupiah(cf.netIncome)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  Investasi & Modal Kerja (Keluar)
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-[#C81E1E] dark:text-[#FF6961] whitespace-nowrap"
+                  >
+                    {cf.investmentOutflow > 0 ? `-${formatRupiah(cf.investmentOutflow)}` : 'Rp 0'}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  Nilai Sisa & Pengembalian Modal Kerja
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-[#15803D] dark:text-[#30D158] whitespace-nowrap"
+                  >
+                    {formatRupiah(cf.salvageInflow + cf.workingCapitalReturnInflow)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="bg-[#EFFAF3] dark:bg-[#11281B] font-bold">
+                <td className="sticky left-0 z-10 bg-[#EFFAF3] dark:bg-[#11281B] py-2.5 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-[#34C759]/20 dark:border-[#30D158]/25">
+                  Arus Kas Bersih (Net Cash Flow)
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      cf.netCashFlow >= 0
+                        ? 'text-[#15803D] dark:text-[#30D158]'
+                        : 'text-[#C81E1E] dark:text-[#FF6961]'
+                    }`}
+                  >
+                    {formatRupiah(cf.netCashFlow)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50 font-medium">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  Arus Kas Kumulatif
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      cf.cumulativeCashFlow >= 0
+                        ? 'text-[#15803D] dark:text-[#30D158]'
+                        : 'text-[#C81E1E] dark:text-[#FF6961]'
+                    }`}
+                  >
+                    {formatRupiah(cf.cumulativeCashFlow)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-400 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  Faktor Diskonto (r = {formatPercent(state.general.discountRate, 1)})
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap"
+                  >
+                    {cf.discountFactor.toFixed(4)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
+                  PV Arus Kas
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      cf.pvCashFlow >= 0
+                        ? 'text-slate-800 dark:text-slate-200'
+                        : 'text-[#C81E1E] dark:text-[#FF6961]'
+                    }`}
+                  >
+                    {formatRupiah(cf.pvCashFlow)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/80 font-bold">
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
+                  PV Kumulatif (NPV Berjalan)
+                </td>
+                {result.cashFlows.map((cf) => (
+                  <td
+                    key={cf.yearIndex}
+                    className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      cf.cumulativePv >= 0
+                        ? 'text-[#15803D] dark:text-[#30D158]'
+                        : 'text-[#C81E1E] dark:text-[#FF6961]'
+                    }`}
+                  >
+                    {formatRupiah(cf.cumulativePv)}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

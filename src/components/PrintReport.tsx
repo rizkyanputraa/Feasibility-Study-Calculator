@@ -1,0 +1,269 @@
+import React from 'react';
+import type {
+  FeasibilityResult,
+  ProjectState,
+  ScenarioComparisonItem,
+} from '../types/feasibility';
+import { calculateScenarioComparison } from '../utils/feasibilityEngine';
+import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
+
+interface PrintReportProps {
+  state: ProjectState;
+  result: FeasibilityResult;
+  scenarios?: ScenarioComparisonItem[];
+}
+
+export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenarios }) => {
+  const effectiveScenarios = scenarios ?? calculateScenarioComparison(state);
+  const notes = state.notes;
+  const hasNotes = Boolean(
+    notes &&
+      (notes.businessAssumptions.trim() ||
+        notes.targetMarket.trim() ||
+        notes.risks.length > 0),
+  );
+
+  return (
+    <div className="hidden print:block p-2 text-slate-900 text-xs space-y-4">
+      <div className="border-b border-slate-300 pb-3 flex justify-between items-end">
+        <div>
+          <p className="text-[11px] text-slate-500">Laporan Ringkas Studi Kelayakan Bisnis</p>
+          <h1 className="text-xl font-bold text-slate-900">{state.general.projectName}</h1>
+        </div>
+        <div className="text-right">
+          <p className="font-bold text-sm">
+            Status: {result.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            Periode {state.general.baseYear}–{state.general.baseYear + state.general.duration} (
+            {state.general.duration} tahun) · WACC {formatPercent(state.general.discountRate, 1)} · Pajak{' '}
+            {formatPercent(state.general.taxRate, 1)}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-4 gap-3">
+        <div className="border border-slate-300 rounded p-2">
+          <div className="text-[10px] text-slate-500">NPV</div>
+          <div className="text-sm font-bold font-mono tabular-nums">{formatRupiah(result.npv)}</div>
+          <div className="text-[10px]">{result.isNpvFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</div>
+        </div>
+        <div className="border border-slate-300 rounded p-2">
+          <div className="text-[10px] text-slate-500">IRR</div>
+          <div className="text-sm font-bold font-mono tabular-nums">
+            {result.irr.value !== null ? formatPercent(result.irr.value) : 'Tidak ditemukan'}
+          </div>
+          <div className="text-[10px]">{result.isIrrFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</div>
+        </div>
+        <div className="border border-slate-300 rounded p-2">
+          <div className="text-[10px] text-slate-500">Payback Period</div>
+          <div className="text-sm font-bold font-mono tabular-nums">
+            {result.simplePayback.formatted}
+          </div>
+          <div className="text-[10px]">
+            Terdiskonto: {result.discountedPayback.formatted}
+          </div>
+        </div>
+        <div className="border border-slate-300 rounded p-2">
+          <div className="text-[10px] text-slate-500">Profitability Index</div>
+          <div className="text-sm font-bold font-mono tabular-nums">{formatIndex(result.pi)}</div>
+          <div className="text-[10px]">{result.isPiFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</div>
+        </div>
+      </div>
+
+      <p className="leading-relaxed border border-slate-200 rounded p-2.5 bg-slate-50">
+        {result.conclusion}
+      </p>
+
+      {/* Perbandingan Skenario */}
+      <div>
+        <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-1.5">
+          Perbandingan Skenario (Pesimis · Moderat · Optimis)
+        </h2>
+        <table className="w-full border-collapse text-[10px] border border-slate-200">
+          <thead>
+            <tr className="border-b border-slate-300 bg-slate-100">
+              <th className="py-1 px-2 text-left">Skenario</th>
+              <th className="py-1 px-2 text-right">Asumsi</th>
+              <th className="py-1 px-2 text-right">NPV</th>
+              <th className="py-1 px-2 text-right">IRR</th>
+              <th className="py-1 px-2 text-right">Payback</th>
+              <th className="py-1 px-2 text-right">PI</th>
+              <th className="py-1 px-2 text-center">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {effectiveScenarios.map(({ config, result: sRes }) => (
+              <tr key={config.key}>
+                <td className="py-1 px-2 font-semibold">{config.label}</td>
+                <td className="py-1 px-2 text-right font-mono">
+                  Pend {config.revenueDeltaPct >= 0 ? `+${config.revenueDeltaPct}%` : `${config.revenueDeltaPct}%`} · Biaya {config.opexDeltaPct >= 0 ? `+${config.opexDeltaPct}%` : `${config.opexDeltaPct}%`}
+                </td>
+                <td className="py-1 px-2 text-right font-mono tabular-nums">{formatRupiah(sRes.npv)}</td>
+                <td className="py-1 px-2 text-right font-mono tabular-nums">
+                  {sRes.irr.value !== null ? formatPercent(sRes.irr.value) : '—'}
+                </td>
+                <td className="py-1 px-2 text-right font-mono tabular-nums">{sRes.simplePayback.formatted}</td>
+                <td className="py-1 px-2 text-right font-mono tabular-nums">{formatIndex(sRes.pi)}</td>
+                <td className="py-1 px-2 text-center font-semibold">
+                  {sRes.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Catatan Asumsi & Profil Risiko */}
+      {hasNotes && notes && (
+        <div className="space-y-2 border border-slate-200 rounded p-2.5">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+            Catatan Asumsi Bisnis & Profil Risiko
+          </h2>
+          <div className="grid grid-cols-2 gap-3 text-[10px]">
+            {notes.businessAssumptions.trim() && (
+              <div>
+                <div className="font-semibold text-slate-700 mb-0.5">Asumsi Utama Bisnis:</div>
+                <p className="text-slate-700 leading-relaxed">{notes.businessAssumptions}</p>
+              </div>
+            )}
+            {notes.targetMarket.trim() && (
+              <div>
+                <div className="font-semibold text-slate-700 mb-0.5">Target Pasar & Strategi:</div>
+                <p className="text-slate-700 leading-relaxed">{notes.targetMarket}</p>
+              </div>
+            )}
+          </div>
+          {notes.risks.length > 0 && (
+            <table className="w-full border-collapse text-[10px] border border-slate-200 mt-1.5">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-200">
+                  <th className="py-1 px-2 text-left">Risiko</th>
+                  <th className="py-1 px-2 text-center w-20">Dampak</th>
+                  <th className="py-1 px-2 text-left">Mitigasi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {notes.risks.map((r) => (
+                  <tr key={r.id}>
+                    <td className="py-1 px-2">{r.risk || '—'}</td>
+                    <td className="py-1 px-2 text-center font-semibold">{r.level}</td>
+                    <td className="py-1 px-2">{r.mitigation || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* Tabel Arus Kas */}
+      <table className="w-full border-collapse text-[10px]">
+        <thead>
+          <tr className="border-b border-slate-300 bg-slate-100">
+            <th className="py-1.5 px-2 text-left">Komponen</th>
+            {result.cashFlows.map((cf) => (
+              <th key={cf.yearIndex} className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                Thn {cf.yearIndex}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-200">
+          <tr>
+            <td className="py-1 px-2 font-medium">Total Pendapatan</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.totalRevenue)}
+              </td>
+            ))}
+          </tr>
+          {state.general.enableRevenueSharing && (
+            <tr>
+              <td className="py-1 px-2">
+                Biaya: Revenue Sharing ({formatPercent(state.general.revenueSharingRate ?? 0, 1)})
+              </td>
+              {result.cashFlows.map((cf) => (
+                <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                  {formatRupiah(cf.revenueSharing)}
+                </td>
+              ))}
+            </tr>
+          )}
+          <tr>
+            <td className="py-1 px-2 font-medium">Total Biaya Operasional</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.totalOpex)}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <td className="py-1 px-2">EBITDA</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.ebitda)}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <td className="py-1 px-2">Penyusutan</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.depreciation)}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <td className="py-1 px-2">Pajak</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.tax)}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <td className="py-1 px-2">Investasi</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.investmentOutflow)}
+              </td>
+            ))}
+          </tr>
+          <tr className="font-bold bg-slate-50">
+            <td className="py-1 px-2">Arus Kas Bersih</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.netCashFlow)}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <td className="py-1 px-2">Arus Kas Kumulatif</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.cumulativeCashFlow)}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <td className="py-1 px-2">PV Arus Kas</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.pvCashFlow)}
+              </td>
+            ))}
+          </tr>
+          <tr className="font-bold">
+            <td className="py-1 px-2">PV Kumulatif</td>
+            {result.cashFlows.map((cf) => (
+              <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                {formatRupiah(cf.cumulativePv)}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+};

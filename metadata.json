@@ -1,0 +1,6 @@
+{
+  "name": "Feasibility Study Calculator",
+  "description": "Kalkulator studi kelayakan bisnis dan proyek secara real-time dengan analisis NPV, IRR, Payback Period, Profitability Index, analisis sensitivitas, dan ekspor laporan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
