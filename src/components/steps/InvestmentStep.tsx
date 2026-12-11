@@ -9,8 +9,8 @@ import type {
 } from '../../types/feasibility';
 import {
   computeItemDepreciation,
+  ensureMinArrayLength,
   getCurrencyMultiplier,
-  resizeNumberArray,
 } from '../../utils/feasibilityEngine';
 import {
   CURRENCY_META,
@@ -413,13 +413,13 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                           prev.stagedQuantities.some((q) => q > 0),
                                       );
                                       const stagedQtys = hasNonZeroStagedQtys
-                                        ? resizeNumberArray(
+                                        ? ensureMinArrayLength(
                                             prev.stagedQuantities!,
                                             duration + 1,
                                             0,
                                           )
                                         : unitPrice > 0
-                                        ? resizeNumberArray(
+                                        ? ensureMinArrayLength(
                                             prev.stagedAmounts.map((v) =>
                                               Math.round(v / unitPrice),
                                             ),
@@ -477,7 +477,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                             onChange={(newPrice) =>
                               updateItem(item.id, (prev) => {
                                 const upfrontQty = prev.upfrontQuantity ?? 0;
-                                const stagedQtys = resizeNumberArray(
+                                const stagedQtys = ensureMinArrayLength(
                                   prev.stagedQuantities ?? [],
                                   duration + 1,
                                   0,
@@ -547,12 +547,12 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                 updateItem(item.id, (prev) => ({
                                   ...prev,
                                   timingMode: opt.id,
-                                  stagedAmounts: resizeNumberArray(
+                                  stagedAmounts: ensureMinArrayLength(
                                     prev.stagedAmounts,
                                     duration + 1,
                                     0,
                                   ),
-                                  stagedQuantities: resizeNumberArray(
+                                  stagedQuantities: ensureMinArrayLength(
                                     prev.stagedQuantities ?? [],
                                     duration + 1,
                                     0,
@@ -735,7 +735,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                         value={item.stagedQuantities?.[t] ?? 0}
                                         onChange={(newQty) =>
                                           updateItem(item.id, (prev) => {
-                                            const nextQtys = resizeNumberArray(
+                                            const nextQtys = ensureMinArrayLength(
                                               prev.stagedQuantities ?? [],
                                               duration + 1,
                                               0,
@@ -787,7 +787,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                         value={item.stagedAmounts[t] ?? 0}
                                         onChange={(val) =>
                                           updateItem(item.id, (prev) => {
-                                            const next = resizeNumberArray(
+                                            const next = ensureMinArrayLength(
                                               prev.stagedAmounts,
                                               duration + 1,
                                               0,

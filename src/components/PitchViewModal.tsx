@@ -152,7 +152,9 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
         itemCurrency !== 'IDR'
           ? item.timingMode === 'upfront'
             ? item.upfrontAmount
-            : item.stagedAmounts.reduce((s, v) => s + (Number.isFinite(v) ? v : 0), 0)
+            : item.stagedAmounts
+                .slice(0, duration + 1)
+                .reduce((s, v) => s + (Number.isFinite(v) ? v : 0), 0)
           : null;
       return {
         id: item.id,

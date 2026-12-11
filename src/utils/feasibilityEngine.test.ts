@@ -1549,5 +1549,171 @@ test('buildInfographicPdfDocument generates a valid 2-page PDF across standard, 
   assert.equal(new TextDecoder('ascii').decode(lossBytes.slice(0, 5)), '%PDF-');
 });
 
+import {
+  resizeInvestmentItemForDuration,
+  resizeOperatingItemForDuration,
+} from './unitPricing';
+
+test('Duration slider round-trip (5 -> 1 -> 5 and 5 -> 10 -> 5) preserves all per-year data and feasibility indicators', () => {
+  const applyDurationStep = (prev: ProjectState, newDuration: number): ProjectState => ({
+    ...prev,
+    general: { ...prev.general, duration: newDuration },
+    revenues: prev.revenues.map((r) => resizeOperatingItemForDuration(r, newDuration)),
+    investments: prev.investments.map((inv) =>
+      resizeInvestmentItemForDuration(inv, newDuration),
+    ),
+    opex: prev.opex.map((o) => resizeOperatingItemForDuration(o, newDuration)),
+  });
+
+  const assertSameFeasibility = (a: ProjectState, b: ProjectState, label: string) => {
+    const resA = calculateFeasibility(a);
+    const resB = calculateFeasibility(b);
+    assert.equal(resB.npv, resA.npv, `${label}: npv mismatch`);
+    assert.equal(resB.irr.value, resA.irr.value, `${label}: irr mismatch`);
+    assert.equal(resB.pi, resA.pi, `${label}: pi mismatch`);
+    assert.equal(
+      resB.simplePayback.totalYears,
+      resA.simplePayback.totalYears,
+      `${label}: simplePayback mismatch`,
+    );
+    assert.equal(
+      resB.discountedPayback.totalYears,
+      resA.discountedPayback.totalYears,
+      `${label}: discountedPayback mismatch`,
+    );
+    assert.equal(
+      resB.totalRevenueNominal,
+      resA.totalRevenueNominal,
+      `${label}: totalRevenueNominal mismatch`,
+    );
+    assert.equal(
+      resB.totalOpexNominal,
+      resA.totalOpexNominal,
+      `${label}: totalOpexNominal mismatch`,
+    );
+    assert.equal(
+      resB.totalInvestmentNominal,
+      resA.totalInvestmentNominal,
+      `${label}: totalInvestmentNominal mismatch`,
+    );
+    assert.equal(
+      resB.overallFeasible,
+      resA.overallFeasible,
+      `${label}: overallFeasible mismatch`,
+    );
+    assert.deepEqual(resB.cashFlows, resA.cashFlows, `${label}: cashFlows mismatch`);
+  };
+
+  // 1. Default sample project (contains customEscalationRates on rev-sample-2 & opex-sample-3)
+  const sampleInitial = createSampleProjectState();
+  let currentSample = sampleInitial;
+  for (const step of [4, 3, 2, 1, 2, 3, 4, 5]) {
+    currentSample = applyDurationStep(currentSample, step);
+  }
+  assertSameFeasibility(sampleInitial, currentSample, 'sample 5->1->5');
+  assert.equal(validateProjectState(currentSample).hasErrors, false);
+
+  let sampleUpDown = sampleInitial;
+  for (const step of [6, 8, 10, 8, 5]) {
+    sampleUpDown = applyDurationStep(sampleUpDown, step);
+  }
+  assertSameFeasibility(sampleInitial, sampleUpDown, 'sample 5->10->5');
+
+  // 2. Complex project with manual per-year edits, unit_price volumes, custom escalation, and staged CapEx
+  const richInitial: ProjectState = {
+    general: {
+      projectName: 'Uji Durasi Slider',
+      duration: 5,
+      baseYear: 2026,
+      discountRate: 12,
+      taxRate: 22,
+      enableLossCarryForward: true,
+      initialWorkingCapital: 150_000_000,
+      returnWorkingCapital: true,
+    },
+    revenues: [
+      {
+        id: 'rev-manual',
+        name: 'Pendapatan Manual Per Tahun',
+        inputMode: 'direct',
+        yearlyValues: [500_000_000, 620_000_000, 790_000_000, 680_000_000, 910_000_000],
+        hasManualPerYearEdits: true,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0, 0, 0, 0],
+      },
+      {
+        id: 'rev-unit',
+        name: 'Pendapatan Unit x Harga',
+        inputMode: 'unit_price',
+        unitLabel: 'ton',
+        unitPrice: 1_500_000,
+        yearlyVolumes: [100, 130, 160, 145, 200],
+        yearlyValues: [150_000_000, 195_000_000, 240_000_000, 217_500_000, 300_000_000],
+        hasManualPerYearEdits: true,
+        applyEscalationToManual: true,
+        escalationMode: 'custom',
+        fixedEscalationRate: 5,
+        customEscalationRates: [0, 8, 12, 4, 15],
+      },
+    ],
+    investments: [
+      {
+        id: 'inv-staged-direct',
+        name: 'Pembangunan Bertahap',
+        inputMode: 'direct',
+        timingMode: 'staged',
+        upfrontAmount: 0,
+        stagedAmounts: [400_000_000, 150_000_000, 80_000_000, 0, 120_000_000, 50_000_000],
+        isDepreciable: true,
+        usefulLife: 5,
+        salvageValue: 50_000_000,
+      },
+      {
+        id: 'inv-staged-unit',
+        name: 'Armada Unit Bertahap',
+        inputMode: 'unit_price',
+        unitLabel: 'unit',
+        unitPrice: 80_000_000,
+        stagedQuantities: [2, 1, 0, 2, 0, 1],
+        timingMode: 'staged',
+        upfrontAmount: 0,
+        stagedAmounts: [160_000_000, 80_000_000, 0, 160_000_000, 0, 80_000_000],
+        isDepreciable: true,
+        usefulLife: 5,
+        salvageValue: 20_000_000,
+      },
+    ],
+    opex: [
+      {
+        id: 'opex-custom',
+        name: 'Biaya Pemeliharaan Custom',
+        inputMode: 'direct',
+        yearlyValues: [180_000_000, 180_000_000, 180_000_000, 180_000_000, 180_000_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'custom',
+        fixedEscalationRate: 3,
+        customEscalationRates: [0, 4, 9, 2, 11],
+      },
+    ],
+  };
+
+  let richCurrent = richInitial;
+  for (const step of [4, 3, 2, 1]) {
+    richCurrent = applyDurationStep(richCurrent, step);
+  }
+  assert.equal(validateProjectState(richCurrent).hasErrors, false);
+
+  // Even saving/normalizing while temporarily shortened must preserve tail entries
+  richCurrent = normalizeProjectState(richCurrent);
+  for (const step of [2, 3, 5]) {
+    richCurrent = applyDurationStep(richCurrent, step);
+  }
+  assertSameFeasibility(richInitial, richCurrent, 'rich 5->1->normalize->5');
+  assert.equal(validateProjectState(richCurrent).hasErrors, false);
+});
+
 
 

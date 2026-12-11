@@ -6,7 +6,7 @@ import type {
   ProjectState,
   SavedProject,
 } from '../types/feasibility';
-import { resizeNumberArray } from './feasibilityEngine';
+import { ensureMinArrayLength } from './feasibilityEngine';
 import { normalizeCurrencyCode, resolveExchangeRates } from './currencies';
 import { createEmptyNotes, createSampleProjectState } from './sampleData';
 import {
@@ -35,13 +35,15 @@ function normalizeOperatingItem(item: OperatingLineItem, duration: number): Oper
   const currency = normalizeCurrencyCode(item.currency);
   if (item.inputMode !== 'unit_price') return { ...item, currency };
   const unitPrice = Number.isFinite(item.unitPrice) ? Math.max(0, item.unitPrice ?? 0) : 0;
-  const volumes = resizeNumberArray(
+  const volumes = ensureMinArrayLength(
     item.yearlyVolumes ?? [],
     duration,
     item.yearlyVolumes?.[0] ?? 0,
   );
-  const hasAnyVolume = volumes.some((v) => v > 0);
-  const hasDirectValues = item.yearlyValues.some((v) => Number.isFinite(v) && v > 0);
+  const hasAnyVolume = volumes.slice(0, duration).some((v) => v > 0);
+  const hasDirectValues = item.yearlyValues
+    .slice(0, duration)
+    .some((v) => Number.isFinite(v) && v > 0);
 
   if (unitPrice === 0 && !hasAnyVolume && hasDirectValues) {
     return {
@@ -72,13 +74,15 @@ function normalizeInvestmentItem(item: InvestmentItem, duration: number): Invest
   const upfrontQty = Number.isFinite(item.upfrontQuantity)
     ? Math.max(0, item.upfrontQuantity ?? 0)
     : 0;
-  const stagedQtys = resizeNumberArray(item.stagedQuantities ?? [], duration + 1, 0);
+  const stagedQtys = ensureMinArrayLength(item.stagedQuantities ?? [], duration + 1, 0);
   const hasAnyQty =
-    item.timingMode === 'upfront' ? upfrontQty > 0 : stagedQtys.some((q) => q > 0);
+    item.timingMode === 'upfront'
+      ? upfrontQty > 0
+      : stagedQtys.slice(0, duration + 1).some((q) => q > 0);
   const hasDirectAmounts =
     item.timingMode === 'upfront'
       ? Number.isFinite(item.upfrontAmount) && item.upfrontAmount > 0
-      : item.stagedAmounts.some((v) => Number.isFinite(v) && v > 0);
+      : item.stagedAmounts.slice(0, duration + 1).some((v) => Number.isFinite(v) && v > 0);
 
   if (unitPrice === 0 && !hasAnyQty && hasDirectAmounts) {
     return {

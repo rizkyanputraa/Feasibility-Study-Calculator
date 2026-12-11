@@ -47,6 +47,15 @@ export function resizeNumberArray(arr: number[], targetLength: number, fillValue
 }
 
 /**
+ * Ensures an array of numbers has at least minLength elements without truncating
+ * existing entries beyond minLength (preserves user inputs if duration is temporarily reduced).
+ */
+export function ensureMinArrayLength(arr: number[], minLength: number, fillValue = 0): number[] {
+  const targetLength = Math.max(minLength, arr.length);
+  return resizeNumberArray(arr, targetLength, fillValue);
+}
+
+/**
  * Computes escalated values for Year 1 .. Year N (length = duration).
  * Formula:
  *   When escalation applies:
@@ -720,10 +729,12 @@ export function validateProjectState(state: ProjectState): ValidationErrors {
     }
   }
 
+  const activeDuration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
+
   for (const rev of state.revenues) {
     const errs: string[] = [];
     if (!rev.name.trim()) errs.push('Nama sumber pendapatan wajib diisi.');
-    if (rev.yearlyValues.some((v) => !Number.isFinite(v) || v < 0)) {
+    if (rev.yearlyValues.slice(0, activeDuration).some((v) => !Number.isFinite(v) || v < 0)) {
       errs.push('Nilai pendapatan per tahun tidak boleh negatif.');
     }
     if (rev.escalationMode === 'fixed' && (!Number.isFinite(rev.fixedEscalationRate) || rev.fixedEscalationRate < -100)) {
@@ -738,7 +749,10 @@ export function validateProjectState(state: ProjectState): ValidationErrors {
     if (inv.timingMode === 'upfront' && (!Number.isFinite(inv.upfrontAmount) || inv.upfrontAmount < 0)) {
       errs.push('Nominal investasi tidak boleh negatif.');
     }
-    if (inv.timingMode === 'staged' && inv.stagedAmounts.some((v) => !Number.isFinite(v) || v < 0)) {
+    if (
+      inv.timingMode === 'staged' &&
+      inv.stagedAmounts.slice(0, activeDuration + 1).some((v) => !Number.isFinite(v) || v < 0)
+    ) {
       errs.push('Nominal investasi bertahap tidak boleh negatif.');
     }
     if (inv.isDepreciable && (!Number.isFinite(inv.usefulLife) || inv.usefulLife < 1)) {
@@ -753,7 +767,7 @@ export function validateProjectState(state: ProjectState): ValidationErrors {
   for (const cost of state.opex) {
     const errs: string[] = [];
     if (!cost.name.trim()) errs.push('Nama biaya operasional wajib diisi.');
-    if (cost.yearlyValues.some((v) => !Number.isFinite(v) || v < 0)) {
+    if (cost.yearlyValues.slice(0, activeDuration).some((v) => !Number.isFinite(v) || v < 0)) {
       errs.push('Nilai biaya operasional tidak boleh negatif.');
     }
     if (cost.escalationMode === 'fixed' && (!Number.isFinite(cost.fixedEscalationRate) || cost.fixedEscalationRate < -100)) {

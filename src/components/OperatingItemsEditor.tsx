@@ -17,6 +17,7 @@ import type {
 } from '../types/feasibility';
 import {
   computeEscalatedSeries,
+  ensureMinArrayLength,
   getCurrencyMultiplier,
   resizeNumberArray,
 } from '../utils/feasibilityEngine';
@@ -171,7 +172,8 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
     updateItem(id, (item) => {
       if (item.inputMode === 'unit_price') {
         const year1Vol = item.yearlyVolumes?.[0] ?? 0;
-        const filledVolumes = new Array(duration).fill(year1Vol);
+        const targetLen = Math.max(duration, item.yearlyVolumes?.length ?? 0);
+        const filledVolumes = new Array(targetLen).fill(year1Vol);
         return {
           ...item,
           yearlyVolumes: filledVolumes,
@@ -186,9 +188,10 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
         };
       }
       const year1Val = item.yearlyValues[0] ?? 0;
+      const targetLen = Math.max(duration, item.yearlyValues.length);
       return {
         ...item,
-        yearlyValues: new Array(duration).fill(year1Val),
+        yearlyValues: new Array(targetLen).fill(year1Val),
         hasManualPerYearEdits: false,
         applyEscalationToManual: false,
       };
@@ -196,15 +199,18 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
   };
 
   const handleApplyGlobalEscalation = () => {
-    const updated = items.map((item) => ({
-      ...item,
-      escalationMode: globalMode,
-      fixedEscalationRate: globalMode === 'fixed' ? globalFixedRate : item.fixedEscalationRate,
-      customEscalationRates:
-        globalMode === 'fixed'
-          ? resizeNumberArray([0], duration, globalFixedRate)
-          : resizeNumberArray([0], duration, 0),
-    }));
+    const updated = items.map((item) => {
+      const targetLen = Math.max(duration, item.customEscalationRates.length);
+      return {
+        ...item,
+        escalationMode: globalMode,
+        fixedEscalationRate: globalMode === 'fixed' ? globalFixedRate : item.fixedEscalationRate,
+        customEscalationRates:
+          globalMode === 'fixed'
+            ? resizeNumberArray([0], targetLen, globalFixedRate)
+            : resizeNumberArray([0], targetLen, 0),
+      };
+    });
     onChange(updated);
     setGlobalAppliedMessage(
       `Kenaikan "${
@@ -568,13 +574,13 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                                         existingVols && existingVols.some((v) => v > 0),
                                       );
                                       const nextVols = hasNonZeroVols
-                                        ? resizeNumberArray(
+                                        ? ensureMinArrayLength(
                                             existingVols!,
                                             duration,
                                             existingVols![0] ?? 0,
                                           )
                                         : unitPrice > 0
-                                        ? resizeNumberArray(
+                                        ? ensureMinArrayLength(
                                             prev.yearlyValues.map((v) =>
                                               Math.round(v / (unitPrice * mult)),
                                             ),
@@ -688,7 +694,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                             value={item.unitPrice ?? 0}
                             onChange={(newPrice) =>
                               updateItem(item.id, (prev) => {
-                                const volumes = resizeNumberArray(
+                                const volumes = ensureMinArrayLength(
                                   prev.yearlyVolumes ?? [],
                                   duration,
                                   prev.yearlyVolumes?.[0] ?? 0,
@@ -748,7 +754,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                             onChange={(e) => {
                               const nextFreq = e.target.value as UnitFrequency;
                               updateItem(item.id, (prev) => {
-                                const volumes = resizeNumberArray(
+                                const volumes = ensureMinArrayLength(
                                   prev.yearlyVolumes ?? [],
                                   duration,
                                   prev.yearlyVolumes?.[0] ?? 0,
@@ -836,7 +842,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                                           value={vol}
                                           onChange={(newVol) =>
                                             updateItem(item.id, (prev) => {
-                                              const nextVolumes = resizeNumberArray(
+                                              const nextVolumes = ensureMinArrayLength(
                                                 prev.yearlyVolumes ?? [],
                                                 duration,
                                                 0,
@@ -897,7 +903,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                                         value={val}
                                         onChange={(newVal) =>
                                           updateItem(item.id, (prev) => {
-                                            const nextValues = resizeNumberArray(
+                                            const nextValues = ensureMinArrayLength(
                                               prev.yearlyValues,
                                               duration,
                                               0,
@@ -942,10 +948,10 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                                         value={item.customEscalationRates[idx] ?? 0}
                                         onChange={(newRate) =>
                                           updateItem(item.id, (prev) => {
-                                            const nextRates = resizeNumberArray(
+                                            const nextRates = ensureMinArrayLength(
                                               prev.customEscalationRates,
                                               duration,
-                                              0,
+                                              prev.fixedEscalationRate ?? 0,
                                             );
                                             nextRates[idx] = newRate;
                                             return { ...prev, customEscalationRates: nextRates };

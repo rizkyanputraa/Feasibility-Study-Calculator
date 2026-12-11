@@ -3,7 +3,7 @@ import type {
   OperatingLineItem,
   UnitFrequency,
 } from '../types/feasibility.ts';
-import { resizeNumberArray } from './feasibilityEngine.ts';
+import { ensureMinArrayLength } from './feasibilityEngine.ts';
 
 export function getFrequencyMultiplier(freq?: UnitFrequency): number {
   if (freq === 'monthly') return 12;
@@ -25,7 +25,7 @@ export function computeOperatingValuesFromUnits(
 ): number[] {
   const safePrice = Number.isFinite(unitPrice) ? Math.max(0, unitPrice) : 0;
   const mult = getFrequencyMultiplier(frequency);
-  const sized = resizeNumberArray(volumes, duration, volumes[0] ?? 0);
+  const sized = ensureMinArrayLength(volumes, duration, volumes[0] ?? 0);
   return sized.map((vol) => {
     const safeVol = Number.isFinite(vol) ? Math.max(0, vol) : 0;
     return Math.round(safeVol * safePrice * mult);
@@ -38,7 +38,7 @@ export function computeInvestmentAmountsFromUnits(
   duration: number,
 ): number[] {
   const safePrice = Number.isFinite(unitPrice) ? Math.max(0, unitPrice) : 0;
-  const sized = resizeNumberArray(quantities, duration + 1, 0);
+  const sized = ensureMinArrayLength(quantities, duration + 1, 0);
   return sized.map((qty) => {
     const safeQty = Number.isFinite(qty) ? Math.max(0, qty) : 0;
     return Math.round(safeQty * safePrice);
@@ -49,14 +49,14 @@ export function resizeOperatingItemForDuration(
   item: OperatingLineItem,
   duration: number,
 ): OperatingLineItem {
-  const nextCustomRates = resizeNumberArray(
+  const nextCustomRates = ensureMinArrayLength(
     item.customEscalationRates,
     duration,
     item.fixedEscalationRate ?? 0,
   );
 
   if (item.inputMode === 'unit_price') {
-    const volumes = resizeNumberArray(
+    const volumes = ensureMinArrayLength(
       item.yearlyVolumes ?? [],
       duration,
       item.yearlyVolumes?.[0] ?? 0,
@@ -77,7 +77,7 @@ export function resizeOperatingItemForDuration(
 
   return {
     ...item,
-    yearlyValues: resizeNumberArray(item.yearlyValues, duration, item.yearlyValues[0] ?? 0),
+    yearlyValues: ensureMinArrayLength(item.yearlyValues, duration, item.yearlyValues[0] ?? 0),
     customEscalationRates: nextCustomRates,
   };
 }
@@ -87,7 +87,7 @@ export function resizeInvestmentItemForDuration(
   duration: number,
 ): InvestmentItem {
   if (item.inputMode === 'unit_price') {
-    const stagedQuantities = resizeNumberArray(
+    const stagedQuantities = ensureMinArrayLength(
       item.stagedQuantities ?? [],
       duration + 1,
       0,
@@ -105,6 +105,6 @@ export function resizeInvestmentItemForDuration(
 
   return {
     ...item,
-    stagedAmounts: resizeNumberArray(item.stagedAmounts, duration + 1, 0),
+    stagedAmounts: ensureMinArrayLength(item.stagedAmounts, duration + 1, 0),
   };
 }
