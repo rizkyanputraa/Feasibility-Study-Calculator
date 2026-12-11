@@ -39,16 +39,16 @@ export const OpexStep: React.FC<OpexStepProps> = ({
   const revenueSharingCard = (
     <div
       data-testid="revenue-sharing-card"
-      className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 space-y-4 transition-colors"
+      className="ios-surface p-5 sm:p-6 space-y-4 transition-colors"
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#AF52DE] to-[#EC4899] text-white flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-[12px] bg-gradient-to-br from-[#AF52DE] to-[#EC4899] text-white flex items-center justify-center shrink-0 shadow-xs">
             <Percent className="w-5 h-5" aria-hidden="true" />
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center">
-              <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-white">
+              <h3 className="text-sm sm:text-base font-semibold text-[#1C1C1E] dark:text-white">
                 Biaya Revenue Sharing (% Pendapatan Kotor)
               </h3>
               <InfoTooltip
@@ -200,6 +200,8 @@ export const OpexStep: React.FC<OpexStepProps> = ({
           : undefined
       }
       middleSection={revenueSharingCard}
+      unitPriceLabel="Biaya Satuan (Rp)"
+      unitPlaceholder="kg, kWh, orang, jam, unit"
     />
   );
 };

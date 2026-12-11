@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { FeasibilityResult, OperatingLineItem, ProjectState } from '../types/feasibility';
 import { calculateScenarioComparison, computeItemDepreciation } from './feasibilityEngine';
+import { buildFeasibilityExcelWorkbook } from './excelWorkbookBuilder';
 import { formatIndex, formatPercent, formatRupiah } from './formatters';
 
 function buildTableRows(state: ProjectState, result: FeasibilityResult): Record<string, string | number>[] {
@@ -98,55 +99,11 @@ export function exportToCsv(state: ProjectState, result: FeasibilityResult): voi
 }
 
 export function exportToExcel(state: ProjectState, result: FeasibilityResult): void {
-  const workbook = XLSX.utils.book_new();
-
-  // Sheet 1: Ringkasan Kelayakan
-  const summaryData = [
-    ['Parameter / Indikator', 'Nilai', 'Keterangan / Status'],
-    ['Nama Proyek', state.general.projectName, ''],
-    ['Periode Analisis', `${state.general.duration} tahun`, `Tahun ${state.general.baseYear} - ${state.general.baseYear + state.general.duration}`],
-    ['Discount Rate / WACC', `${state.general.discountRate}%`, ''],
-    ['Tarif Pajak Penghasilan', `${state.general.taxRate}%`, state.general.enableLossCarryForward ? 'Dengan kompensasi kerugian' : 'Tanpa kompensasi kerugian'],
-    ['Revenue Sharing (% Pendapatan Kotor)', state.general.enableRevenueSharing ? `${state.general.revenueSharingRate ?? 0}%` : 'Tidak aktif', state.general.enableRevenueSharing ? `Total ${formatRupiah(result.totalRevenueSharingNominal)}` : ''],
-    ['Modal Kerja Awal', Math.round(state.general.initialWorkingCapital), state.general.returnWorkingCapital ? 'Dikembalikan di akhir proyek' : 'Tidak dikembalikan'],
-    ['', '', ''],
-    ['Net Present Value (NPV)', Math.round(result.npv), result.isNpvFeasible ? 'LAYAK (NPV > 0)' : 'TIDAK LAYAK (NPV <= 0)'],
-    ['Internal Rate of Return (IRR)', result.irr.value !== null ? `${result.irr.value.toFixed(2)}%` : result.irr.message, result.isIrrFeasible ? 'LAYAK (IRR > WACC)' : 'TIDAK LAYAK'],
-    ['Profitability Index (PI)', result.pi !== null ? Number(result.pi.toFixed(2)) : 'N/A', result.isPiFeasible ? 'LAYAK (PI > 1)' : 'TIDAK LAYAK'],
-    ['Payback Period (Sederhana)', result.simplePayback.formatted, result.isPaybackFeasible ? 'Tercapai' : 'Melebihi periode'],
-    ['Payback Period (Terdiskonto)', result.discountedPayback.formatted, result.discountedPayback.achieved ? 'Tercapai' : 'Melebihi periode'],
-    ['Kesimpulan Otomatis', result.conclusion, result.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'],
-  ];
-
-  const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
-  summarySheet['!cols'] = [{ wch: 30 }, { wch: 28 }, { wch: 52 }];
-  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Ringkasan Kelayakan');
-
-  // Sheet 2: Proyeksi Arus Kas
-  const rows = buildTableRows(state, result);
-  const cashFlowSheet = XLSX.utils.json_to_sheet(rows);
-  cashFlowSheet['!cols'] = Object.keys(rows[0] || {}).map(() => ({ wch: 22 }));
-  XLSX.utils.book_append_sheet(workbook, cashFlowSheet, 'Proyeksi Arus Kas');
-
-  // Sheet 3: Asumsi & Profil Risiko (jika ada)
-  const notes = state.notes;
-  if (
-    notes &&
-    (notes.businessAssumptions.trim() || notes.targetMarket.trim() || notes.risks.length > 0)
-  ) {
-    const notesRows: (string | number)[][] = [
-      ['Catatan Asumsi Bisnis', notes.businessAssumptions || '-'],
-      ['Target Pasar & Strategi', notes.targetMarket || '-'],
-      ['', ''],
-      ['Risiko', 'Tingkat Dampak', 'Rencana Mitigasi'],
-      ...notes.risks.map((r) => [r.risk || '-', r.level, r.mitigation || '-']),
-    ];
-    const notesSheet = XLSX.utils.aoa_to_sheet(notesRows);
-    notesSheet['!cols'] = [{ wch: 36 }, { wch: 22 }, { wch: 52 }];
-    XLSX.utils.book_append_sheet(workbook, notesSheet, 'Asumsi & Risiko');
-  }
-
-  XLSX.writeFile(workbook, `${sanitizeFileSlug(state.general.projectName)}-feasibility-study.xlsx`);
+  const workbook = buildFeasibilityExcelWorkbook(state, result);
+  XLSX.writeFile(
+    workbook,
+    `${sanitizeFileSlug(state.general.projectName)}-kertas-kerja-kelayakan.xlsx`,
+  );
 }
 
 function getLastAutoTableFinalY(doc: jsPDF, fallback: number): number {

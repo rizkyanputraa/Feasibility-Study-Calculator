@@ -152,12 +152,14 @@ export const StepVisualBanner: React.FC<StepVisualBannerProps> = ({
   const styles = THEME_STYLES[theme];
 
   return (
-    <div className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none overflow-hidden transition-colors">
+    <div className="ios-surface overflow-hidden transition-colors">
       <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
         <div className="lg:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
           <div>
-            <p className={`text-xs font-semibold mb-1 ${styles.kickerText}`}>{kicker}</p>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <p className={`text-xs font-semibold tracking-wide mb-1 ${styles.kickerText}`}>
+              {kicker}
+            </p>
+            <h2 className="text-xl sm:text-[26px] leading-tight font-bold text-[#1C1C1E] dark:text-white">
               {title}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed max-w-2xl">
@@ -165,13 +167,13 @@ export const StepVisualBanner: React.FC<StepVisualBannerProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-white/[0.08]">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3.5 border-t border-black/[0.06] dark:border-white/[0.08]">
             {metricLabel && metricValue ? (
               <div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
                   {metricLabel}
                 </span>
-                <span className={`text-sm font-bold font-mono tabular-nums ${styles.metricAccent}`}>
+                <span className={`text-sm sm:text-[15px] font-bold font-mono tabular-nums ${styles.metricAccent}`}>
                   {metricValue}
                 </span>
               </div>
@@ -183,9 +185,15 @@ export const StepVisualBanner: React.FC<StepVisualBannerProps> = ({
         </div>
 
         <div
-          className={`lg:col-span-5 relative min-h-[150px] sm:min-h-[175px] flex items-center justify-center p-5 ${styles.panelBg}`}
+          className={`lg:col-span-5 relative min-h-[155px] sm:min-h-[180px] flex items-center justify-center p-5 ${styles.panelBg}`}
         >
-          <ThemeArtwork theme={theme} />
+          <div
+            aria-hidden="true"
+            className="absolute inset-3 rounded-[16px] bg-white/[0.08] border border-white/[0.15] pointer-events-none"
+          />
+          <div className="relative z-10 w-full flex items-center justify-center">
+            <ThemeArtwork theme={theme} />
+          </div>
         </div>
       </div>
     </div>

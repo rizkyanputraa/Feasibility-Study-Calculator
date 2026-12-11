@@ -107,14 +107,14 @@ export const CurrencyInput: React.FC<CurrencyInputProps> = ({
   return (
     <div className={className}>
       <div
-        className={`flex items-center rounded-xl border bg-[#F9F9FB] dark:bg-[#2C2C2E] transition-colors focus-within:bg-white dark:focus-within:bg-[#3A3A3C] focus-within:ring-2 focus-within:ring-[#007AFF]/25 ${
+        className={`flex items-center rounded-[13px] border bg-[#F5F5F7] dark:bg-[#2C2C2E] transition-all duration-150 focus-within:bg-white dark:focus-within:bg-[#3A3A3C] focus-within:ring-[3px] focus-within:ring-[#007AFF]/20 ${
           error || isNegativeInvalid
-            ? 'border-[#FF3B30] focus-within:border-[#FF3B30]'
-            : 'border-black/[0.08] dark:border-white/[0.12] focus-within:border-[#007AFF] dark:focus-within:border-[#0A84FF]'
-        } ${disabled ? 'bg-[#E5E5EA]/60 dark:bg-[#1C1C1E] text-slate-400 dark:text-slate-500 cursor-not-allowed' : ''}`}
+            ? 'border-[#FF3B30] focus-within:border-[#FF3B30] focus-within:ring-[#FF3B30]/20'
+            : 'border-black/[0.07] dark:border-white/[0.11] focus-within:border-[#007AFF] dark:focus-within:border-[#0A84FF]'
+        } ${disabled ? 'bg-[#E5E5EA]/70 dark:bg-[#1C1C1E] text-slate-400 dark:text-slate-500 cursor-not-allowed' : ''}`}
       >
         {prefix && (
-          <span className="pl-3 pr-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 select-none shrink-0">
+          <span className="pl-3 pr-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 select-none shrink-0">
             {prefix}
           </span>
         )}
@@ -130,12 +130,12 @@ export const CurrencyInput: React.FC<CurrencyInputProps> = ({
           onChange={handleChange}
           onBlur={handleBlur}
           placeholder="0"
-          className={`w-full min-w-0 py-2.5 text-sm font-mono tabular-nums text-right text-slate-900 dark:text-white bg-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
+          className={`w-full min-w-0 py-2.5 text-sm font-mono tabular-nums font-medium text-right text-[#1C1C1E] dark:text-white bg-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
             prefix ? 'pl-1' : 'pl-3'
           } ${suffix ? 'pr-1' : 'pr-3'}`}
         />
         {suffix && (
-          <span className="pr-3 pl-1 text-xs font-medium text-slate-500 dark:text-slate-400 select-none shrink-0">
+          <span className="pr-3 pl-1 text-xs font-semibold text-slate-500 dark:text-slate-400 select-none shrink-0">
             {suffix}
           </span>
         )}

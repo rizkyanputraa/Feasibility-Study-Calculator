@@ -1,0 +1,976 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Area,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Legend,
+  Line,
+  Pie,
+  PieChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip as RechartsTooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  FileSpreadsheet,
+  FileText,
+  Pencil,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
+import type { FeasibilityResult, ProjectState } from '../types/feasibility';
+import { computeExecutiveMetrics } from '../utils/executiveMetrics';
+import { exportToExcel, exportToPdf } from '../utils/exportUtils';
+import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
+
+interface ExecutiveDashboardProps {
+  state: ProjectState;
+  result: FeasibilityResult;
+  isDark: boolean;
+  onNavigateStep: (step: number) => void;
+  onOpenChartBuilder: () => void;
+}
+
+type TrendChartMode = 'cashflow_curve' | 'income_vs_cost';
+type DriverCategory = 'revenue' | 'opex' | 'investment';
+
+const DRIVER_COLORS = [
+  '#007AFF',
+  '#34C759',
+  '#FF9500',
+  '#AF52DE',
+  '#00C7BE',
+  '#FF3B30',
+];
+
+export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
+  state,
+  result,
+  isDark,
+  onNavigateStep,
+  onOpenChartBuilder,
+}) => {
+  const [trendMode, setTrendMode] = useState<TrendChartMode>('cashflow_curve');
+  const [driverTab, setDriverTab] = useState<DriverCategory>('revenue');
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+
+  const metrics = useMemo(
+    () => computeExecutiveMetrics(state, result),
+    [state, result],
+  );
+
+  const cashFlowTrendData = useMemo(
+    () =>
+      result.cashFlows.map((cf) => ({
+        name: `Thn ${cf.yearIndex}`,
+        'Arus Kas Kumulatif': Math.round(cf.cumulativeCashFlow),
+        'PV Kumulatif (NPV)': Math.round(cf.cumulativePv),
+        'Arus Kas Bersih': Math.round(cf.netCashFlow),
+      })),
+    [result.cashFlows],
+  );
+
+  const incomeVsCostData = useMemo(
+    () =>
+      result.cashFlows
+        .filter((cf) => cf.yearIndex >= 1)
+        .map((cf) => ({
+          name: `Thn ${cf.yearIndex}`,
+          Pendapatan: Math.round(cf.totalRevenue),
+          'Biaya Operasional': Math.round(cf.totalOpex),
+          'Laba Bersih': Math.round(cf.netIncome),
+        })),
+    [result.cashFlows],
+  );
+
+  const activeDrivers = useMemo(() => {
+    if (driverTab === 'revenue') return metrics.revenueDrivers;
+    if (driverTab === 'opex') return metrics.opexDrivers;
+    return metrics.investmentDrivers;
+  }, [driverTab, metrics]);
+
+  const activeDriverTargetStep = driverTab === 'revenue' ? 2 : driverTab === 'opex' ? 4 : 3;
+  const activeDriverTotal = useMemo(
+    () => activeDrivers.reduce((sum, item) => sum + item.amount, 0),
+    [activeDrivers],
+  );
+
+  const axisTickColor = isDark ? '#94a3b8' : '#64748b';
+  const gridStrokeColor = isDark ? '#2C2C2E' : '#E5E7EB';
+  const tooltipStyle = useMemo(
+    () => ({
+      borderRadius: '14px',
+      border: isDark ? '1px solid #38383A' : '1px solid rgba(0,0,0,0.08)',
+      backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF',
+      color: isDark ? '#F5F5F7' : '#1C1C1E',
+      fontSize: '12px',
+      boxShadow: isDark ? '0 8px 24px rgba(0,0,0,0.45)' : '0 8px 24px rgba(0,0,0,0.08)',
+    }),
+    [isDark],
+  );
+
+  const simplePaybackChartLabel = useMemo(() => {
+    if (!result.simplePayback.achieved || result.simplePayback.totalYears === null) {
+      return null;
+    }
+    const nearestYear = Math.min(
+      state.general.duration,
+      Math.max(0, Math.ceil(result.simplePayback.totalYears)),
+    );
+    return `Thn ${nearestYear}`;
+  }, [result.simplePayback, state.general.duration]);
+
+  const handleDownloadExcel = () => {
+    exportToExcel(state, result);
+    setExportNotice('Kertas kerja Excel (6 sheet) diunduh.');
+    window.setTimeout(() => setExportNotice(null), 3500);
+  };
+
+  const handleDownloadPdf = () => {
+    exportToPdf(state, result);
+    setExportNotice('Laporan eksekutif PDF diunduh.');
+    window.setTimeout(() => setExportNotice(null), 3500);
+  };
+
+  const customChartsCount = state.customCharts?.length ?? 0;
+
+  return (
+    <div className="space-y-4 sm:space-y-5" data-testid="executive-dashboard">
+      {/* Band 1: Executive Verdict Hero Banner */}
+      <section className="ios-surface overflow-hidden transition-colors">
+        <div
+          className={`relative px-5 py-5 sm:px-7 sm:py-6 text-white overflow-hidden ${
+            result.overallFeasible
+              ? 'bg-gradient-to-br from-[#0B7268] via-[#059669] to-[#0284C7]'
+              : 'bg-gradient-to-br from-[#BE123C] via-[#E11D48] to-[#EA580C]'
+          }`}
+        >
+          <div
+            aria-hidden="true"
+            className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-white/10 pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute right-36 -bottom-16 w-36 h-36 rounded-full bg-white/10 pointer-events-none"
+          />
+
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="min-w-0 max-w-3xl space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-white/90 font-medium">
+                <span className="inline-flex items-center gap-1.5 font-bold tracking-wide text-white">
+                  {result.overallFeasible ? (
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  <span>
+                    {result.overallFeasible ? 'PROYEK LAYAK' : 'TIDAK LAYAK'} (
+                    {metrics.feasibleCriteriaCount}/4 Kriteria)
+                  </span>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-kpi tabular-nums">
+                  {state.general.baseYear}–{state.general.baseYear + state.general.duration} (
+                  {state.general.duration} Thn)
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-kpi tabular-nums">
+                  WACC {formatPercent(state.general.discountRate, 1)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-kpi tabular-nums">
+                  Modal {formatRupiah(result.totalInvestmentNominal, { compact: true })}
+                </span>
+              </div>
+
+              <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-white [text-wrap:balance] truncate">
+                {state.general.projectName.trim() || 'Proyek Investasi Tanpa Nama'}
+              </h1>
+
+              <p className="text-xs sm:text-[13px] text-white/90 leading-relaxed line-clamp-2">
+                {result.conclusion}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white text-[#1C1C1E] text-xs font-semibold hover:bg-white/95 shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-[#15803D]" aria-hidden="true" />
+                <span>Unduh Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white/95 text-[#1C1C1E] text-xs font-semibold hover:bg-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileText className="w-4 h-4 text-[#C81E1E]" aria-hidden="true" />
+                <span>Unduh PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateStep(1)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-black/25 backdrop-blur-md text-white text-xs font-semibold hover:bg-black/35 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Edit Input</span>
+              </button>
+            </div>
+          </div>
+
+          {exportNotice && (
+            <div
+              role="status"
+              className="relative z-10 mt-3 rounded-xl bg-black/25 backdrop-blur-sm px-3.5 py-1.5 text-xs text-white font-medium inline-block"
+            >
+              {exportNotice}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Band 2: 4 Separate Vivid KPI Cards */}
+      <section
+        aria-label="Indikator Utama Kelayakan Investasi"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4"
+      >
+        {/* 1. NPV — Electric Blue */}
+        <div
+          data-testid="exec-kpi-npv"
+          className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#0066FF] via-[#2563EB] to-[#1D4ED8] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(37,99,235,0.28)] transition-transform duration-150 hover:-translate-y-0.5"
+        >
+          <div
+            aria-hidden="true"
+            className="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-white/12 pointer-events-none"
+          />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/95">
+              <span className="w-7 h-7 rounded-[9px] bg-white/20 flex items-center justify-center shrink-0">
+                <Wallet className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+              </span>
+              <span>Net Present Value</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white whitespace-nowrap">
+              {result.isNpvFeasible ? (
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{result.isNpvFeasible ? 'Layak' : 'Tidak'}</span>
+            </span>
+          </div>
+          <div className="relative z-10 mt-3.5">
+            <p className="text-lg sm:text-[21px] font-bold font-kpi tabular-nums tracking-tight text-white truncate">
+              {formatRupiah(result.npv)}
+            </p>
+            <p className="text-[11px] text-white/85 mt-1 font-kpi tabular-nums truncate">
+              PV Masuk {formatRupiah(result.pvOperatingInflow, { compact: true })}
+            </p>
+          </div>
+        </div>
+
+        {/* 2. IRR — Royal Purple */}
+        <div
+          data-testid="exec-kpi-irr"
+          className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#9333EA] via-[#7C3AED] to-[#6D28D9] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(124,58,237,0.28)] transition-transform duration-150 hover:-translate-y-0.5"
+        >
+          <div
+            aria-hidden="true"
+            className="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-white/12 pointer-events-none"
+          />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/95">
+              <span className="w-7 h-7 rounded-[9px] bg-white/20 flex items-center justify-center shrink-0">
+                <TrendingUp className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+              </span>
+              <span>IRR</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white whitespace-nowrap">
+              {result.isIrrFeasible ? (
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{result.isIrrFeasible ? 'Layak' : 'Tidak'}</span>
+            </span>
+          </div>
+          <div className="relative z-10 mt-3.5">
+            <p className="text-lg sm:text-[21px] font-bold font-kpi tabular-nums tracking-tight text-white">
+              {result.irr.value !== null ? formatPercent(result.irr.value) : '—'}
+            </p>
+            <p className="text-[11px] text-white/85 mt-1 font-kpi tabular-nums truncate">
+              {metrics.irrSpreadPct !== null
+                ? `Spread ${metrics.irrSpreadPct >= 0 ? '+' : ''}${formatPercent(metrics.irrSpreadPct, 1)} vs WACC`
+                : `Batas WACC ${formatPercent(state.general.discountRate, 1)}`}
+            </p>
+          </div>
+        </div>
+
+        {/* 3. Payback Period — Vivid Amber Orange */}
+        <div
+          data-testid="exec-kpi-payback"
+          className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#EA580C] via-[#D97706] to-[#B45309] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(217,119,6,0.28)] transition-transform duration-150 hover:-translate-y-0.5"
+        >
+          <div
+            aria-hidden="true"
+            className="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-white/12 pointer-events-none"
+          />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/95">
+              <span className="w-7 h-7 rounded-[9px] bg-white/20 flex items-center justify-center shrink-0">
+                <Clock className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+              </span>
+              <span>Payback Period</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white whitespace-nowrap">
+              {result.isPaybackFeasible ? (
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{result.isPaybackFeasible ? 'Layak' : 'Belum'}</span>
+            </span>
+          </div>
+          <div className="relative z-10 mt-3.5 space-y-1.5">
+            <p className="text-lg sm:text-[21px] font-bold font-kpi tabular-nums tracking-tight text-white truncate">
+              {result.simplePayback.formatted}
+            </p>
+            {metrics.paybackHorizonRatioPct !== null && (
+              <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-white"
+                  style={{ width: `${metrics.paybackHorizonRatioPct}%` }}
+                />
+              </div>
+            )}
+            <p className="text-[11px] text-white/85 font-kpi tabular-nums truncate">
+              Diskonto: {result.discountedPayback.formatted}
+            </p>
+          </div>
+        </div>
+
+        {/* 4. Profitability Index — Vivid Emerald Green */}
+        <div
+          data-testid="exec-kpi-pi"
+          className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#059669] via-[#0D9488] to-[#047857] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(5,150,105,0.28)] transition-transform duration-150 hover:-translate-y-0.5"
+        >
+          <div
+            aria-hidden="true"
+            className="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-white/12 pointer-events-none"
+          />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/95">
+              <span className="w-7 h-7 rounded-[9px] bg-white/20 flex items-center justify-center shrink-0">
+                <BarChart3 className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+              </span>
+              <span>Profitability Index</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-white whitespace-nowrap">
+              {result.isPiFeasible ? (
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{result.isPiFeasible ? 'Layak' : 'Tidak'}</span>
+            </span>
+          </div>
+          <div className="relative z-10 mt-3.5">
+            <p className="text-lg sm:text-[21px] font-bold font-kpi tabular-nums tracking-tight text-white">
+              {formatIndex(result.pi)}
+            </p>
+            <p className="text-[11px] text-white/85 mt-1 font-kpi tabular-nums truncate">
+              {result.pi !== null
+                ? `${formatIndex(result.pi)} per Rp 1 investasi`
+                : 'Ambang batas > 1,00x'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+
+      {/* Band 2: Trajectory Chart + Financial Ratios Bento (Balanced 12-Col) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+        {/* Left: Trajectory Visual */}
+        <div className="lg:col-span-7 ios-surface p-5 flex flex-col justify-between transition-colors">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
+                {trendMode === 'cashflow_curve'
+                  ? 'Kurva Pemulihan Modal & Arus Kas'
+                  : 'Tren Pendapatan & Profitabilitas'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-kpi tabular-nums">
+                {trendMode === 'cashflow_curve'
+                  ? `Tahun 0–${state.general.duration} · Titik Impas ${result.simplePayback.formatted}`
+                  : `Total Pendapatan ${formatRupiah(result.totalRevenueNominal, { compact: true })} · Laba ${formatRupiah(result.totalNetProfitNominal, { compact: true })}`}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-[11px] bg-[#F2F2F7] dark:bg-[#2C2C2E] shrink-0">
+              <button
+                type="button"
+                onClick={() => setTrendMode('cashflow_curve')}
+                className={`px-3 py-1.5 rounded-[8px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  trendMode === 'cashflow_curve'
+                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                }`}
+              >
+                Arus Kas
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrendMode('income_vs_cost')}
+                className={`px-3 py-1.5 rounded-[8px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  trendMode === 'income_vs_cost'
+                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                }`}
+              >
+                Laba Rugi
+              </button>
+            </div>
+          </div>
+
+          <div className="h-[285px] w-full" data-testid="executive-main-chart">
+            {trendMode === 'cashflow_curve' ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={cashFlowTrendData}
+                  margin={{ top: 10, right: 12, left: 6, bottom: 2 }}
+                >
+                  <defs>
+                    <linearGradient id="execCumulativeFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#34C759" stopOpacity={isDark ? 0.34 : 0.25} />
+                      <stop offset="95%" stopColor="#34C759" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={gridStrokeColor}
+                    vertical={false}
+                  />
+                  <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: axisTickColor }}
+                    width={76}
+                    tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+                  />
+                  <RechartsTooltip
+                    formatter={(value) => formatRupiah(Number(value ?? 0))}
+                    labelFormatter={(label) => `Periode ${label}`}
+                    contentStyle={tooltipStyle}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <ReferenceLine
+                    y={0}
+                    stroke={isDark ? '#64748b' : '#94a3b8'}
+                    strokeDasharray="4 4"
+                  />
+                  {simplePaybackChartLabel && (
+                    <ReferenceLine
+                      x={simplePaybackChartLabel}
+                      stroke="#34C759"
+                      strokeDasharray="3 3"
+                      label={{
+                        value: `Impas: ${result.simplePayback.formatted}`,
+                        position: 'insideTopRight',
+                        fill: isDark ? '#30D158' : '#15803D',
+                        fontSize: 11,
+                      }}
+                    />
+                  )}
+                  <Bar
+                    dataKey="Arus Kas Bersih"
+                    fill="#007AFF"
+                    fillOpacity={0.78}
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="Arus Kas Kumulatif"
+                    stroke="#34C759"
+                    strokeWidth={2.5}
+                    fill="url(#execCumulativeFill)"
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="PV Kumulatif (NPV)"
+                    stroke="#AF52DE"
+                    strokeWidth={2}
+                    strokeDasharray="5 3"
+                    dot={{ r: 3 }}
+                    isAnimationActive={false}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={incomeVsCostData}
+                  margin={{ top: 10, right: 12, left: 6, bottom: 2 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={gridStrokeColor}
+                    vertical={false}
+                  />
+                  <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: axisTickColor }}
+                    width={76}
+                    tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+                  />
+                  <RechartsTooltip
+                    formatter={(value) => formatRupiah(Number(value ?? 0))}
+                    labelFormatter={(label) => `Periode ${label}`}
+                    contentStyle={tooltipStyle}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Bar
+                    dataKey="Pendapatan"
+                    fill="#34C759"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="Biaya Operasional"
+                    fill="#FF9500"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="Laba Bersih"
+                    fill="#007AFF"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Right: 2x3 Visual Financial Ratios Bento */}
+        <div className="lg:col-span-5 ios-surface p-5 flex flex-col justify-between transition-colors">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
+            <div>
+              <h2 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
+                Rasio Keuangan Utama
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Ringkasan efisiensi, profitabilitas & imbal hasil proyek
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateStep(5)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>Tabel Arus Kas</span>
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-4 flex-1">
+            {/* 1. EBITDA Margin */}
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Margin EBITDA
+              </span>
+              <div className="mt-2 space-y-1.5">
+                <span className="block text-lg sm:text-xl font-bold font-kpi tabular-nums text-[#15803D] dark:text-[#30D158]">
+                  {formatPercent(metrics.avgEbitdaMarginPct, 1)}
+                </span>
+                <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#34C759] dark:bg-[#30D158]"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, metrics.avgEbitdaMarginPct))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Net Profit Margin */}
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Margin Laba Bersih
+              </span>
+              <div className="mt-2 space-y-1.5">
+                <span className="block text-lg sm:text-xl font-bold font-kpi tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
+                  {formatPercent(metrics.avgNetMarginPct, 1)}
+                </span>
+                <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#007AFF] dark:bg-[#0A84FF]"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, metrics.avgNetMarginPct))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Total ROI */}
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                ROI Kumulatif
+              </span>
+              <div className="mt-2">
+                <span
+                  className={`block text-lg sm:text-xl font-bold font-kpi tabular-nums ${
+                    metrics.roiPct >= 0
+                      ? 'text-[#1C1C1E] dark:text-white'
+                      : 'text-[#C81E1E] dark:text-[#FF6961]'
+                  }`}
+                >
+                  {formatPercent(metrics.roiPct, 1)}
+                </span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 font-kpi tabular-nums mt-0.5 truncate">
+                  Laba {formatRupiah(result.totalNetProfitNominal, { compact: true })}
+                </span>
+              </div>
+            </div>
+
+            {/* 4. Opex Ratio */}
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Opex Ratio
+              </span>
+              <div className="mt-2 space-y-1.5">
+                <span className="block text-lg sm:text-xl font-bold font-kpi tabular-nums text-[#C2410C] dark:text-[#FF9F0A]">
+                  {formatPercent(metrics.operatingRatioPct, 1)}
+                </span>
+                <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#FF9500] dark:bg-[#FF9F0A]"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, metrics.operatingRatioPct))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 5. CAGR Pendapatan */}
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                CAGR Pendapatan
+              </span>
+              <div className="mt-2">
+                <span className="block text-lg sm:text-xl font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
+                  {metrics.revenueCagrPct !== null
+                    ? `${metrics.revenueCagrPct >= 0 ? '+' : ''}${formatPercent(metrics.revenueCagrPct, 1)}`
+                    : '—'}
+                </span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 font-kpi tabular-nums mt-0.5 truncate">
+                  {metrics.peakRevenueYear
+                    ? `Puncak Thn ${metrics.peakRevenueYear.yearIndex}`
+                    : 'Tahunan'}
+                </span>
+              </div>
+            </div>
+
+            {/* 6. Sisa Masa Produktif */}
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Masa Produktif
+              </span>
+              <div className="mt-2">
+                <span className="block text-lg sm:text-xl font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
+                  {metrics.remainingProductiveYears !== null
+                    ? `${metrics.remainingProductiveYears.toFixed(1).replace('.', ',')} Thn`
+                    : '—'}
+                </span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  Pasca balik modal
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Band 3: Concise Structure Donut + Scenario Snapshot */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+        {/* Left: Driver Ring Donut + Top Contributors */}
+        <div className="lg:col-span-6 ios-surface p-5 flex flex-col justify-between transition-colors">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
+            <div>
+              <h2 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
+                Struktur Penggerak Utama
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-kpi tabular-nums">
+                Total: {formatRupiah(activeDriverTotal)}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-[11px] bg-[#F2F2F7] dark:bg-[#2C2C2E] shrink-0">
+              <button
+                type="button"
+                onClick={() => setDriverTab('revenue')}
+                className={`px-2.5 py-1.5 rounded-[8px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  driverTab === 'revenue'
+                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                }`}
+              >
+                Pendapatan
+              </button>
+              <button
+                type="button"
+                onClick={() => setDriverTab('opex')}
+                className={`px-2.5 py-1.5 rounded-[8px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  driverTab === 'opex'
+                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                }`}
+              >
+                Biaya Ops
+              </button>
+              <button
+                type="button"
+                onClick={() => setDriverTab('investment')}
+                className={`px-2.5 py-1.5 rounded-[8px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  driverTab === 'investment'
+                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                }`}
+              >
+                Modal
+              </button>
+            </div>
+          </div>
+
+          {activeDrivers.length === 0 ? (
+            <div className="py-12 text-center space-y-2">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Belum ada komponen bernilai positif untuk kategori ini.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigateStep(activeDriverTargetStep)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:underline cursor-pointer"
+              >
+                <span>Tambah Komponen</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center pt-4">
+              <div className="sm:col-span-5 relative h-[195px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={activeDrivers}
+                      dataKey="amount"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius="58%"
+                      outerRadius="88%"
+                      paddingAngle={3}
+                      isAnimationActive={false}
+                    >
+                      {activeDrivers.map((entry, idx) => (
+                        <Cell
+                          key={entry.id}
+                          fill={DRIVER_COLORS[idx % DRIVER_COLORS.length]}
+                          stroke="none"
+                        />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip
+                      formatter={(value, _name, props) => {
+                        const pct = Number(props?.payload?.sharePct ?? 0).toFixed(1);
+                        return `${formatRupiah(Number(value ?? 0))} (${pct}%)`;
+                      }}
+                      contentStyle={tooltipStyle}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                  <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                    Total
+                  </span>
+                  <span className="text-xs font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white truncate max-w-[90px]">
+                    {formatRupiah(activeDriverTotal, { compact: true })}
+                  </span>
+                </div>
+              </div>
+
+              <div className="sm:col-span-7 divide-y divide-black/[0.05] dark:divide-white/[0.07]">
+                {activeDrivers.slice(0, 4).map((item, idx) => {
+                  const color = DRIVER_COLORS[idx % DRIVER_COLORS.length];
+                  return (
+                    <div key={item.id} className="py-2 first:pt-0 last:pb-0">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: color }}
+                          />
+                          <span className="font-medium text-[#1C1C1E] dark:text-slate-100 truncate">
+                            {item.name}
+                          </span>
+                        </div>
+                        <span className="font-kpi tabular-nums font-semibold text-[#1C1C1E] dark:text-white shrink-0">
+                          {formatPercent(item.sharePct, 1)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-1 pl-4.5">
+                        <div className="flex-1 h-1 rounded-full bg-[#E5E5EA] dark:bg-[#2C2C2E] overflow-hidden">
+                          <div
+                            className="h-full rounded-full"
+                            style={{
+                              width: `${Math.min(100, item.sharePct)}%`,
+                              backgroundColor: color,
+                            }}
+                          />
+                        </div>
+                        <span className="text-[11px] font-kpi tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                          {formatRupiah(item.amount, { compact: true })}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="pt-3 mt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between text-xs">
+            <span className="text-slate-500 dark:text-slate-400">
+              {activeDrivers.length} komponen tercatat
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigateStep(activeDriverTargetStep)}
+              className="inline-flex items-center gap-1 font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>Kelola Data</span>
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Right: 3-Card Scenario Stress Snapshot + Quick Links */}
+        <div className="lg:col-span-6 ios-surface p-5 flex flex-col justify-between transition-colors">
+          <div>
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
+              <div>
+                <h2 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
+                  Uji Ketahanan Skenario
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Perbandingan NPV & IRR pada kondisi Pesimis, Moderat, dan Optimis
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateStep(5)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Simulasi ±30%</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4">
+              {metrics.scenarios.map(({ config, result: sRes }) => {
+                const isModerate = config.key === 'moderate';
+                return (
+                  <div
+                    key={config.key}
+                    className={`rounded-[16px] p-3.5 flex flex-col justify-between transition-colors ${
+                      isModerate
+                        ? 'bg-[#007AFF]/[0.08] dark:bg-[#0A84FF]/[0.16]'
+                        : 'bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-semibold text-[#1C1C1E] dark:text-white">
+                        {config.label}
+                      </span>
+                      {sRes.overallFeasible ? (
+                        <CheckCircle2
+                          className="w-4 h-4 text-[#34C759] dark:text-[#30D158] shrink-0"
+                          aria-label="Layak"
+                        />
+                      ) : (
+                        <AlertCircle
+                          className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A] shrink-0"
+                          aria-label="Tidak Layak"
+                        />
+                      )}
+                    </div>
+
+                    <div className="mt-3 space-y-1">
+                      <span
+                        className={`block text-sm sm:text-base font-bold font-kpi tabular-nums ${
+                          sRes.npv >= 0
+                            ? 'text-[#15803D] dark:text-[#30D158]'
+                            : 'text-[#C81E1E] dark:text-[#FF6961]'
+                        }`}
+                      >
+                        {formatRupiah(sRes.npv, { compact: true })}
+                      </span>
+                      <span className="block text-[11px] font-kpi tabular-nums text-slate-600 dark:text-slate-300">
+                        IRR {sRes.irr.value !== null ? formatPercent(sRes.irr.value, 1) : '—'}
+                      </span>
+                    </div>
+
+                    <span className="mt-2.5 block text-[10px] font-kpi tabular-nums text-slate-400 dark:text-slate-500">
+                      Rev {config.revenueDeltaPct >= 0 ? `+${config.revenueDeltaPct}%` : `${config.revenueDeltaPct}%`} · Opex{' '}
+                      {config.opexDeltaPct >= 0 ? `+${config.opexDeltaPct}%` : `${config.opexDeltaPct}%`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-3 mt-4 border-t border-black/[0.06] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-500 dark:text-slate-400 font-kpi tabular-nums">
+              Risiko: {metrics.totalRisks} tercatat · {customChartsCount} grafik kustom
+            </span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onOpenChartBuilder}
+                className="inline-flex items-center gap-1 font-semibold text-[#0F766E] dark:text-[#64D2FF] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Buat Grafik</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateStep(5)}
+                className="inline-flex items-center gap-1 font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Detail Lengkap</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

@@ -1,0 +1,365 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  X,
+  Link2,
+  Copy,
+  Check,
+  Download,
+  Upload,
+  FolderArchive,
+  AlertCircle,
+  CheckCircle2,
+  Share2,
+} from 'lucide-react';
+import type { ProjectState, SavedProject } from '../types/feasibility';
+import {
+  downloadAllProjectsFile,
+  downloadProjectFile,
+  encodeProjectShareUrl,
+  parseImportedProjectFile,
+} from '../utils/projectShare';
+
+interface ShareSaveModalProps {
+  isOpen: boolean;
+  activeState: ProjectState;
+  projects: SavedProject[];
+  onClose: () => void;
+  onImportProjectsAsNew: (states: ProjectState[]) => void;
+  onReplaceCurrentProject: (state: ProjectState) => void;
+}
+
+export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
+  isOpen,
+  activeState,
+  projects,
+  onClose,
+  onImportProjectsAsNew,
+  onReplaceCurrentProject,
+}) => {
+  const [shareUrl, setShareUrl] = useState<string>('');
+  const [isGeneratingUrl, setIsGeneratingUrl] = useState<boolean>(false);
+  const [copied, setCopied] = useState<boolean>(false);
+  const [importMode, setImportMode] = useState<'new' | 'replace'>('new');
+  const [statusMessage, setStatusMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const urlInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setCopied(false);
+    setStatusMessage(null);
+    setIsGeneratingUrl(true);
+
+    encodeProjectShareUrl(activeState)
+      .then((url) => {
+        if (!cancelled) {
+          setShareUrl(url);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setShareUrl('');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsGeneratingUrl(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeState]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const projectName = activeState.general.projectName.trim() || 'Proyek Tanpa Nama';
+
+  const handleCopyLink = async () => {
+    if (!shareUrl) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else if (urlInputRef.current) {
+        urlInputRef.current.select();
+        document.execCommand('copy');
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 3000);
+    } catch {
+      if (urlInputRef.current) {
+        urlInputRef.current.select();
+        document.execCommand('copy');
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 3000);
+      }
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const importedStates = parseImportedProjectFile(text);
+
+      if (importMode === 'replace' && importedStates.length === 1) {
+        onReplaceCurrentProject(importedStates[0]);
+        setStatusMessage({
+          type: 'success',
+          text: `Data proyek "${importedStates[0].general.projectName}" berhasil diimpor menggantikan proyek aktif.`,
+        });
+      } else {
+        onImportProjectsAsNew(importedStates);
+        setStatusMessage({
+          type: 'success',
+          text:
+            importedStates.length === 1
+              ? `Data proyek "${importedStates[0].general.projectName}" berhasil diimpor dan langsung dibuka.`
+              : `${importedStates.length} proyek berhasil diimpor ke daftar proyek Anda.`,
+        });
+      }
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Gagal membaca file proyek. Pastikan file berformat .json hasil ekspor dari aplikasi ini.',
+      });
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md p-3 sm:p-6 print:hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="share-save-title"
+    >
+      <div className="bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] rounded-[26px] shadow-[0_24px_60px_rgba(0,0,0,0.28)] w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        {/* Modal Header */}
+        <div className="px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-[11px] bg-gradient-to-br from-[#007AFF] to-[#5856D6] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Share2 className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2
+                id="share-save-title"
+                className="text-base sm:text-lg font-bold text-[#1C1C1E] dark:text-white truncate"
+              >
+                Simpan, Ekspor & Bagikan Data
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Bagikan lewat link instan (paling cepat) atau ekspor/impor file (.json) agar dapat dibuka oleh siapa saja.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup jendela simpan dan bagikan"
+            className="w-8 h-8 rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {/* Status Banner */}
+          {statusMessage && (
+            <div
+              role="status"
+              className={`rounded-2xl border px-4 py-3 text-xs sm:text-sm flex items-start gap-2.5 ${
+                statusMessage.type === 'success'
+                  ? 'border-[#34C759]/30 bg-[#34C759]/10 text-[#15803D] dark:text-[#30D158]'
+                  : 'border-[#FF3B30]/30 bg-[#FF3B30]/10 text-[#C81E1E] dark:text-[#FF6961]'
+              }`}
+            >
+              {statusMessage.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <span>{statusMessage.text}</span>
+            </div>
+          )}
+
+          {/* Section 1: Bagikan via Link Instan */}
+          <section className="rounded-2xl border border-[#007AFF]/20 bg-[#EFF6FF]/60 dark:border-[#0A84FF]/25 dark:bg-[#112036]/50 p-4 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <Link2 className="w-4 h-4 text-[#007AFF] dark:text-[#64D2FF] mt-0.5 shrink-0" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  1. Bagikan via Link (Paling Mudah)
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Salin link proyek <span className="font-semibold">{projectName}</span> dan kirim lewat WhatsApp atau email. Penerima tinggal klik link untuk langsung membuka data.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                ref={urlInputRef}
+                type="text"
+                readOnly
+                value={isGeneratingUrl ? 'Menyiapkan link proyek...' : shareUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="Link berbagi proyek"
+                className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] text-xs font-mono text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/40"
+              />
+              <button
+                type="button"
+                disabled={!shareUrl || isGeneratingUrl}
+                onClick={handleCopyLink}
+                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                  copied
+                    ? 'bg-[#34C759] text-white'
+                    : 'bg-[#007AFF] text-white hover:bg-[#0062CC]'
+                }`}
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-4 h-4" aria-hidden="true" />
+                    <span>Link Tersalin!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" aria-hidden="true" />
+                    <span>Salin Link</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </section>
+
+          {/* Section 2: Ekspor ke File (.json) */}
+          <section className="rounded-2xl border border-black/[0.06] dark:border-white/[0.1] bg-[#F9F9FB] dark:bg-[#2C2C2E]/50 p-4 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <Download className="w-4 h-4 text-[#34C759] dark:text-[#30D158] mt-0.5 shrink-0" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  2. Ekspor File Data (.json) — Cocok untuk Backup / Proyek Besar
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Unduh seluruh data proyek menjadi file <span className="font-mono">.feasibility.json</span> untuk dikirim ke rekan kerja agar bisa diimpor ulang tanpa batas ukuran.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  downloadProjectFile(activeState);
+                  setStatusMessage({
+                    type: 'success',
+                    text: `File proyek "${projectName}" berhasil diekspor dan siap dikirim.`,
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-[#34C759]/15 dark:bg-[#30D158]/20 text-[#15803D] dark:text-[#30D158] text-xs font-semibold hover:bg-[#34C759]/25 transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                <span>Ekspor Proyek Ini (.json)</span>
+              </button>
+
+              {projects.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadAllProjectsFile(projects);
+                    setStatusMessage({
+                      type: 'success',
+                      text: `Seluruh ${projects.length} proyek berhasil diekspor ke dalam satu file.`,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                >
+                  <FolderArchive className="w-4 h-4" aria-hidden="true" />
+                  <span>Ekspor Semua Proyek ({projects.length})</span>
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* Section 3: Impor Data dari File (.json) */}
+          <section className="rounded-2xl border border-black/[0.06] dark:border-white/[0.1] bg-[#F9F9FB] dark:bg-[#2C2C2E]/50 p-4 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <Upload className="w-4 h-4 text-[#5856D6] dark:text-[#A78BFA] mt-0.5 shrink-0" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  3. Impor File Proyek dari Orang Lain
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Pilih file <span className="font-mono">.feasibility.json</span> atau <span className="font-mono">.json</span> yang Anda terima untuk langsung membukanya di kalkulator.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="radio"
+                  name="project-import-mode"
+                  checked={importMode === 'new'}
+                  onChange={() => setImportMode('new')}
+                  className="accent-[#007AFF]"
+                />
+                <span>Tambahkan sebagai proyek baru</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="radio"
+                  name="project-import-mode"
+                  checked={importMode === 'replace'}
+                  onChange={() => setImportMode('replace')}
+                  className="accent-[#007AFF]"
+                />
+                <span>Ganti proyek yang sedang dibuka</span>
+              </label>
+            </div>
+
+            <div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-[#5856D6] text-white text-xs font-semibold hover:bg-[#4B49B8] transition-colors cursor-pointer"
+              >
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                <span>Pilih & Impor File (.json)</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};

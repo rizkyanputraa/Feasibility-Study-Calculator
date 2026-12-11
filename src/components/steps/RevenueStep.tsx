@@ -33,6 +33,8 @@ export const RevenueStep: React.FC<RevenueStepProps> = ({
       baseYear={baseYear}
       errors={errors}
       onChange={onChange}
+      unitPriceLabel="Harga Jual Satuan (Rp)"
+      unitPlaceholder="cup, porsi, unit, pelanggan"
     />
   );
 };

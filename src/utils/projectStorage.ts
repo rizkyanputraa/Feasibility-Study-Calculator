@@ -1,5 +1,17 @@
-import type { ProjectNotes, ProjectState, SavedProject } from '../types/feasibility';
+import type {
+  CustomChartConfig,
+  InvestmentItem,
+  OperatingLineItem,
+  ProjectNotes,
+  ProjectState,
+  SavedProject,
+} from '../types/feasibility';
+import { resizeNumberArray } from './feasibilityEngine';
 import { createEmptyNotes, createSampleProjectState } from './sampleData';
+import {
+  computeInvestmentAmountsFromUnits,
+  computeOperatingValuesFromUnits,
+} from './unitPricing';
 
 export const LEGACY_STORAGE_KEY = 'feasibility_study_calculator_v1';
 export const PROJECTS_STORAGE_KEY = 'feasibility_study_projects_v1';
@@ -18,7 +30,100 @@ export function normalizeProjectNotes(notes?: Partial<ProjectNotes>): ProjectNot
   };
 }
 
+function normalizeOperatingItem(item: OperatingLineItem, duration: number): OperatingLineItem {
+  if (item.inputMode !== 'unit_price') return item;
+  const unitPrice = Number.isFinite(item.unitPrice) ? Math.max(0, item.unitPrice ?? 0) : 0;
+  const volumes = resizeNumberArray(
+    item.yearlyVolumes ?? [],
+    duration,
+    item.yearlyVolumes?.[0] ?? 0,
+  );
+  const hasAnyVolume = volumes.some((v) => v > 0);
+  const hasDirectValues = item.yearlyValues.some((v) => Number.isFinite(v) && v > 0);
+
+  if (unitPrice === 0 && !hasAnyVolume && hasDirectValues) {
+    return {
+      ...item,
+      inputMode: 'direct',
+    };
+  }
+
+  return {
+    ...item,
+    unitPrice,
+    yearlyVolumes: volumes,
+    yearlyValues: computeOperatingValuesFromUnits(
+      volumes,
+      unitPrice,
+      item.unitFrequency,
+      duration,
+    ),
+  };
+}
+
+function normalizeInvestmentItem(item: InvestmentItem, duration: number): InvestmentItem {
+  if (item.inputMode !== 'unit_price') return item;
+  const unitPrice = Number.isFinite(item.unitPrice) ? Math.max(0, item.unitPrice ?? 0) : 0;
+  const upfrontQty = Number.isFinite(item.upfrontQuantity)
+    ? Math.max(0, item.upfrontQuantity ?? 0)
+    : 0;
+  const stagedQtys = resizeNumberArray(item.stagedQuantities ?? [], duration + 1, 0);
+  const hasAnyQty =
+    item.timingMode === 'upfront' ? upfrontQty > 0 : stagedQtys.some((q) => q > 0);
+  const hasDirectAmounts =
+    item.timingMode === 'upfront'
+      ? Number.isFinite(item.upfrontAmount) && item.upfrontAmount > 0
+      : item.stagedAmounts.some((v) => Number.isFinite(v) && v > 0);
+
+  if (unitPrice === 0 && !hasAnyQty && hasDirectAmounts) {
+    return {
+      ...item,
+      inputMode: 'direct',
+    };
+  }
+
+  return {
+    ...item,
+    unitPrice,
+    upfrontQuantity: upfrontQty,
+    stagedQuantities: stagedQtys,
+    upfrontAmount: Math.round(upfrontQty * unitPrice),
+    stagedAmounts: computeInvestmentAmountsFromUnits(stagedQtys, unitPrice, duration),
+  };
+}
+
+function normalizeCustomCharts(charts?: CustomChartConfig[]): CustomChartConfig[] {
+  if (!Array.isArray(charts)) return [];
+  const validTypes = new Set(['bar', 'stacked_bar', 'line', 'area', 'donut']);
+  const validPresets = new Set([
+    'cashflow_overview',
+    'revenue_breakdown',
+    'opex_breakdown',
+    'investment_breakdown',
+    'pv_analysis',
+    'custom',
+  ]);
+  const validPalettes = new Set(['ios', 'emerald', 'sunset', 'ocean']);
+
+  return charts
+    .filter((c) => c && typeof c.id === 'string' && typeof c.title === 'string')
+    .map((c) => ({
+      id: c.id,
+      title: c.title.trim() || 'Grafik Kustom',
+      chartType: validTypes.has(c.chartType) ? c.chartType : 'bar',
+      preset: validPresets.has(c.preset) ? c.preset : 'custom',
+      seriesKeys: Array.isArray(c.seriesKeys)
+        ? c.seriesKeys.filter((k) => typeof k === 'string')
+        : [],
+      includeYearZero: Boolean(c.includeYearZero),
+      palette: validPalettes.has(c.palette) ? c.palette : 'ios',
+      showGrid: c.showGrid !== false,
+      showLegend: c.showLegend !== false,
+    }));
+}
+
 export function normalizeProjectState(state: ProjectState): ProjectState {
+  const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
   return {
     ...state,
     general: {
@@ -30,7 +135,11 @@ export function normalizeProjectState(state: ProjectState): ProjectState {
           ? state.general.revenueSharingRate
           : 0,
     },
+    revenues: state.revenues.map((item) => normalizeOperatingItem(item, duration)),
+    investments: state.investments.map((item) => normalizeInvestmentItem(item, duration)),
+    opex: state.opex.map((item) => normalizeOperatingItem(item, duration)),
     notes: normalizeProjectNotes(state.notes),
+    customCharts: normalizeCustomCharts(state.customCharts),
   };
 }
 

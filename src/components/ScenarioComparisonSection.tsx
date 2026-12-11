@@ -112,15 +112,15 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
   return (
     <div
       data-testid="scenario-comparison-section"
-      className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 space-y-5 transition-colors"
+      className="ios-surface p-5 sm:p-6 space-y-5 transition-colors"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-white/[0.08] pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#007AFF] to-[#00C7BE] text-white flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-[12px] bg-gradient-to-br from-[#007AFF] to-[#00C7BE] text-white flex items-center justify-center shrink-0 shadow-xs">
             <GitCompare className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-slate-900 dark:text-white flex items-center">
+            <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white flex items-center">
               Perbandingan Skenario (Pesimis · Moderat · Optimis)
               <InfoTooltip
                 term="Analisis Tiga Skenario"
@@ -137,7 +137,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
           <button
             type="button"
             onClick={() => setScenarios(DEFAULT_SCENARIOS)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] text-xs font-medium text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/30 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Reset Skenario Default</span>
@@ -154,23 +154,23 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
             <div
               key={config.key}
               data-testid={`scenario-card-${config.key}`}
-              className={`rounded-2xl border p-4 space-y-3 transition-colors ${style.cardTint}`}
+              className={`rounded-[18px] border p-4 space-y-3 transition-colors ${style.cardTint}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className={`text-sm font-bold ${style.accentText}`}>
                   {config.label}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                  className={`inline-flex items-center gap-1 text-[11px] font-bold ${
                     sRes.overallFeasible
-                      ? 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
-                      : 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]'
+                      ? 'text-[#15803D] dark:text-[#30D158]'
+                      : 'text-[#C81E1E] dark:text-[#FF6961]'
                   }`}
                 >
                   {sRes.overallFeasible ? (
-                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                   ) : (
-                    <AlertCircle className="w-3 h-3" aria-hidden="true" />
+                    <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
                   <span>{sRes.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</span>
                 </span>

@@ -20,10 +20,13 @@ import {
   FolderOpen,
   GitCompare,
   Check,
+  Download,
+  FileJson,
 } from 'lucide-react';
 import type { FeasibilityResult, SavedProject } from '../types/feasibility';
 import { calculateFeasibility } from '../utils/feasibilityEngine';
 import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
+import { downloadProjectFile } from '../utils/projectShare';
 
 interface ProjectManagerModalProps {
   isOpen: boolean;
@@ -36,6 +39,7 @@ interface ProjectManagerModalProps {
   onCreateAlternativeSample: () => void;
   onDuplicateProject: (id: string) => void;
   onDeleteProject: (id: string) => void;
+  onOpenExportImport: () => void;
 }
 
 interface EvaluatedProject {
@@ -54,6 +58,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   onCreateAlternativeSample,
   onDuplicateProject,
   onDeleteProject,
+  onOpenExportImport,
 }) => {
   const [tab, setTab] = useState<'list' | 'compare'>('list');
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
@@ -136,18 +141,18 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-6 print:hidden"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md p-3 sm:p-6 print:hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="project-manager-title"
     >
-      <div className="bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] rounded-[24px] shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] rounded-[26px] shadow-[0_24px_60px_rgba(0,0,0,0.28)] w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="px-5 py-4 border-b border-slate-100 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+        <div className="px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2
               id="project-manager-title"
-              className="text-base sm:text-lg font-bold text-slate-900 dark:text-white"
+              className="text-base sm:text-lg font-bold text-[#1C1C1E] dark:text-white"
             >
               Kelola & Bandingkan Proyek
             </h2>
@@ -159,7 +164,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup pengelola proyek"
-            className="w-9 h-9 rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -167,7 +172,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
         {/* Segmented Control Tabs */}
         <div className="px-5 pt-3 pb-2">
-          <div className="bg-[#E5E5EA]/90 dark:bg-[#2C2C2E] rounded-xl p-1 grid grid-cols-2 gap-1 max-w-md">
+          <div className="bg-[#E5E5EA]/90 dark:bg-[#2C2C2E] rounded-[13px] p-1 grid grid-cols-2 gap-1 max-w-md">
             <button
               type="button"
               onClick={() => setTab('list')}
@@ -216,6 +221,17 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Tambah Contoh: Kedai Kopi Ekspres</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenExportImport();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] text-slate-700 dark:text-slate-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-[#3A3A3C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileJson className="w-4 h-4 text-[#007AFF] dark:text-[#64D2FF]" aria-hidden="true" />
+                  <span>Ekspor / Impor File (.json)</span>
                 </button>
               </div>
 
@@ -290,6 +306,14 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                               <span>Buka Proyek</span>
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => downloadProjectFile(project.state)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-slate-100 dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Ekspor (.json)</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => onDuplicateProject(project.id)}

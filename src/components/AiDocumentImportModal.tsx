@@ -143,7 +143,7 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/45 backdrop-blur-md print:hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ai-import-title"
@@ -151,17 +151,17 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
         if (e.target === e.currentTarget && !isLoading) onClose();
       }}
     >
-      <div className="w-full max-w-4xl max-h-[90vh] bg-[#F2F2F7] dark:bg-[#1C1C1E] rounded-[24px] border border-black/[0.08] dark:border-white/[0.12] shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90vh] bg-[#F2F2F7] dark:bg-[#1C1C1E] rounded-[26px] border border-black/[0.08] dark:border-white/[0.12] shadow-[0_24px_60px_rgba(0,0,0,0.28)] flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="bg-white dark:bg-[#2C2C2E] px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
+        <div className="bg-white/95 dark:bg-[#2C2C2E]/95 backdrop-blur-xl px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#5856D6] to-[#007AFF] text-white flex items-center justify-center shrink-0 shadow-sm">
+            <div className="w-10 h-10 rounded-[12px] bg-gradient-to-br from-[#5856D6] to-[#007AFF] text-white flex items-center justify-center shrink-0 shadow-xs">
               <Sparkles className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2
                 id="ai-import-title"
-                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate"
+                className="text-base sm:text-lg font-bold text-[#1C1C1E] dark:text-white truncate"
               >
                 Impor Dokumen Proyek dengan AI (Opsional)
               </h2>
@@ -176,7 +176,7 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
             onClick={onClose}
             disabled={isLoading}
             aria-label="Tutup dialog impor dokumen"
-            className="w-9 h-9 rounded-full bg-slate-100 dark:bg-[#3A3A3C] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#48484A] flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-full bg-[#F2F2F7] dark:bg-[#3A3A3C] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#48484A] flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>

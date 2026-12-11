@@ -449,3 +449,704 @@ test('mapExtractedPayloadToProjectState sanitizes bounds, staged CapEx, and avoi
   assert.equal(res.cashFlows.length, 5);
 });
 
+import * as XLSX from 'xlsx';
+import { buildFeasibilityExcelWorkbook } from './excelWorkbookBuilder';
+import { createAlternativeSampleProjectState } from './sampleData';
+
+type ExcelVal = number | string | boolean;
+
+function createWorkbookEvaluator(wb: XLSX.WorkBook) {
+  const cache = new Map<string, ExcelVal>();
+  const visiting = new Set<string>();
+
+  const evalCell = (sheetName: string, r: number, c: number): ExcelVal => {
+    const addr = XLSX.utils.encode_cell({ r, c });
+    const key = `${sheetName}!${addr}`;
+    if (cache.has(key)) return cache.get(key)!;
+    if (visiting.has(key)) throw new Error(`Circular reference at ${key}`);
+    const ws = wb.Sheets[sheetName];
+    if (!ws) throw new Error(`Missing sheet ${sheetName} (referenced from ${key})`);
+    const cell = ws[addr] as XLSX.CellObject | undefined;
+    if (!cell) return 0;
+    if (!cell.f) {
+      return cell.v as ExcelVal;
+    }
+    visiting.add(key);
+    const val = evalFormula(cell.f, sheetName);
+    visiting.delete(key);
+    cache.set(key, val);
+    return val;
+  };
+
+  const toNum = (v: ExcelVal): number => {
+    if (typeof v === 'number') return v;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : Number.NaN;
+  };
+
+  const parseRef = (token: string, curSheet: string): { sheet: string; r: number; c: number } => {
+    const excl = token.lastIndexOf('!');
+    let sheet = curSheet;
+    let cellPart = token;
+    if (excl !== -1) {
+      sheet = token.slice(0, excl).replace(/^'|'$/g, '').replace(/''/g, "'");
+      cellPart = token.slice(excl + 1);
+    }
+    const decoded = XLSX.utils.decode_cell(cellPart.replace(/\$/g, ''));
+    return { sheet, r: decoded.r, c: decoded.c };
+  };
+
+  const evalRange = (token: string, curSheet: string): ExcelVal[] => {
+    const excl = token.lastIndexOf('!');
+    let sheet = curSheet;
+    let rangePart = token;
+    if (excl !== -1) {
+      sheet = token.slice(0, excl).replace(/^'|'$/g, '').replace(/''/g, "'");
+      rangePart = token.slice(excl + 1);
+    }
+    const [s, e] = rangePart.split(':');
+    const ds = XLSX.utils.decode_cell(s.replace(/\$/g, ''));
+    const de = XLSX.utils.decode_cell(e.replace(/\$/g, ''));
+    const out: ExcelVal[] = [];
+    for (let r = ds.r; r <= de.r; r++) {
+      for (let c = ds.c; c <= de.c; c++) {
+        out.push(evalCell(sheet, r, c));
+      }
+    }
+    return out;
+  };
+
+  const splitTopArgs = (s: string): string[] => {
+    const args: string[] = [];
+    let depth = 0;
+    let inStr = false;
+    let start = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '"') {
+        if (inStr && s[i + 1] === '"') {
+          i++;
+        } else {
+          inStr = !inStr;
+        }
+      } else if (!inStr) {
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        else if (ch === ',' && depth === 0) {
+          args.push(s.slice(start, i));
+          start = i + 1;
+        }
+      }
+    }
+    args.push(s.slice(start));
+    return args.map((a) => a.trim());
+  };
+
+  const evalFormula = (raw: string, curSheet: string): ExcelVal => {
+    const expr = raw.trim();
+
+    // Tokenize formula respecting strings and quoted sheet names
+    const findTopOp = (ops: string[], rightToLeft = false): { idx: number; op: string } | null => {
+      let depth = 0;
+      let inStr = false;
+      let inQuoteSheet = false;
+      const scanIndices: number[] = [];
+      for (let i = 0; i < expr.length; i++) {
+        scanIndices.push(rightToLeft ? expr.length - 1 - i : i);
+      }
+
+      // Compute balanced paren/string state forward first
+      const validAt = new Array<boolean>(expr.length).fill(false);
+      for (let i = 0; i < expr.length; i++) {
+        const ch = expr[i];
+        if (inStr) {
+          if (ch === '"') {
+            if (expr[i + 1] === '"') i++;
+            else inStr = false;
+          }
+          continue;
+        }
+        if (inQuoteSheet) {
+          if (ch === "'") {
+            if (expr[i + 1] === "'") i++;
+            else inQuoteSheet = false;
+          }
+          continue;
+        }
+        if (ch === '"') {
+          inStr = true;
+          continue;
+        }
+        if (ch === "'") {
+          inQuoteSheet = true;
+          continue;
+        }
+        if (ch === '(') {
+          depth++;
+          continue;
+        }
+        if (ch === ')') {
+          depth--;
+          continue;
+        }
+        if (depth === 0) validAt[i] = true;
+      }
+
+      const sortedOps = [...ops].sort((a, b) => b.length - a.length);
+      for (const i of scanIndices) {
+        if (!validAt[i]) continue;
+        for (const op of sortedOps) {
+          if (expr.slice(i, i + op.length) === op) {
+            if (
+              op.length === 1 &&
+              (op === '=' || op === '>' || op === '<') &&
+              i > 0 &&
+              (expr[i - 1] === '<' || expr[i - 1] === '>')
+            ) {
+              continue;
+            }
+            if (
+              op.length === 1 &&
+              op === '<' &&
+              (expr[i + 1] === '>' || expr[i + 1] === '=')
+            ) {
+              continue;
+            }
+            if (op.length === 1 && op === '>' && expr[i + 1] === '=') {
+              continue;
+            }
+            // Skip unary + or - at start or immediately after another operator
+            if ((op === '+' || op === '-') && i === 0) continue;
+            if (op === '+' || op === '-') {
+              let p = i - 1;
+              while (p >= 0 && expr[p] === ' ') p--;
+              if (p < 0 || '+-*/^&(<>=,'.includes(expr[p])) continue;
+            }
+            return { idx: i, op };
+          }
+        }
+      }
+      return null;
+    };
+
+    // Comparison operators (lowest precedence)
+    const cmp = findTopOp(['<>', '<=', '>=', '=', '<', '>'], true);
+    if (cmp) {
+      const l = evalFormula(expr.slice(0, cmp.idx), curSheet);
+      const r = evalFormula(expr.slice(cmp.idx + cmp.op.length), curSheet);
+      if (cmp.op === '=') return l === r;
+      if (cmp.op === '<>') return l !== r;
+      const ln = toNum(l);
+      const rn = toNum(r);
+      if (cmp.op === '<') return ln < rn;
+      if (cmp.op === '<=') return ln <= rn;
+      if (cmp.op === '>') return ln > rn;
+      if (cmp.op === '>=') return ln >= rn;
+    }
+
+    // String concatenation &
+    const amp = findTopOp(['&'], true);
+    if (amp) {
+      const l = evalFormula(expr.slice(0, amp.idx), curSheet);
+      const r = evalFormula(expr.slice(amp.idx + 1), curSheet);
+      return `${l}${r}`;
+    }
+
+    // + / -
+    const addSub = findTopOp(['+', '-'], true);
+    if (addSub) {
+      const l = toNum(evalFormula(expr.slice(0, addSub.idx), curSheet));
+      const r = toNum(evalFormula(expr.slice(addSub.idx + 1), curSheet));
+      return addSub.op === '+' ? l + r : l - r;
+    }
+
+    // * /
+    const mulDiv = findTopOp(['*', '/'], true);
+    if (mulDiv) {
+      const l = toNum(evalFormula(expr.slice(0, mulDiv.idx), curSheet));
+      const r = toNum(evalFormula(expr.slice(mulDiv.idx + 1), curSheet));
+      if (mulDiv.op === '/') {
+        if (r === 0) throw new Error(`#DIV/0! in ${curSheet}: ${expr}`);
+        return l / r;
+      }
+      return l * r;
+    }
+
+    // ^
+    const powOp = findTopOp(['^'], true);
+    if (powOp) {
+      const l = toNum(evalFormula(expr.slice(0, powOp.idx), curSheet));
+      const r = toNum(evalFormula(expr.slice(powOp.idx + 1), curSheet));
+      return Math.pow(l, r);
+    }
+
+    // Unary minus / plus
+    if (expr.startsWith('-')) {
+      return -toNum(evalFormula(expr.slice(1), curSheet));
+    }
+    if (expr.startsWith('+')) {
+      return toNum(evalFormula(expr.slice(1), curSheet));
+    }
+
+    // String literal
+    if (expr.startsWith('"') && expr.endsWith('"')) {
+      return expr.slice(1, -1).replace(/""/g, '"');
+    }
+
+    // Parenthesized group
+    if (expr.startsWith('(') && expr.endsWith(')')) {
+      let depth = 0;
+      let wrapsAll = true;
+      let inStr = false;
+      for (let i = 0; i < expr.length; i++) {
+        const ch = expr[i];
+        if (ch === '"') inStr = !inStr;
+        if (!inStr) {
+          if (ch === '(') depth++;
+          else if (ch === ')') depth--;
+          if (depth === 0 && i < expr.length - 1) {
+            wrapsAll = false;
+            break;
+          }
+        }
+      }
+      if (wrapsAll) return evalFormula(expr.slice(1, -1), curSheet);
+    }
+
+    // Function call
+    const fnMatch = /^([A-Z_][A-Z0-9_]*)\(([\s\S]*)\)$/i.exec(expr);
+    if (fnMatch) {
+      const fn = fnMatch[1].toUpperCase();
+      const argsRaw = splitTopArgs(fnMatch[2]);
+
+      if (fn === 'IF') {
+        const cond = evalFormula(argsRaw[0], curSheet);
+        return cond ? evalFormula(argsRaw[1], curSheet) : evalFormula(argsRaw[2], curSheet);
+      }
+      if (fn === 'IFERROR') {
+        try {
+          const val = evalFormula(argsRaw[0], curSheet);
+          if (typeof val === 'number' && !Number.isFinite(val)) {
+            return evalFormula(argsRaw[1], curSheet);
+          }
+          return val;
+        } catch {
+          return evalFormula(argsRaw[1], curSheet);
+        }
+      }
+      if (fn === 'AND') {
+        return argsRaw.every((a) => Boolean(evalFormula(a, curSheet)));
+      }
+      if (fn === 'OR') {
+        return argsRaw.some((a) => Boolean(evalFormula(a, curSheet)));
+      }
+      if (fn === 'ABS') return Math.abs(toNum(evalFormula(argsRaw[0], curSheet)));
+      if (fn === 'INT') return Math.floor(toNum(evalFormula(argsRaw[0], curSheet)));
+      if (fn === 'ROUND') {
+        const val = toNum(evalFormula(argsRaw[0], curSheet));
+        const digits = toNum(evalFormula(argsRaw[1], curSheet));
+        const factor = Math.pow(10, digits);
+        return Math.round(val * factor) / factor;
+      }
+      if (fn === 'SUM' || fn === 'MIN' || fn === 'MAX') {
+        const nums: number[] = [];
+        for (const a of argsRaw) {
+          if (a.includes(':') && !a.startsWith('"')) {
+            for (const v of evalRange(a, curSheet)) nums.push(toNum(v));
+          } else {
+            nums.push(toNum(evalFormula(a, curSheet)));
+          }
+        }
+        if (fn === 'SUM') return nums.reduce((s, n) => s + n, 0);
+        if (fn === 'MIN') return Math.min(...nums);
+        return Math.max(...nums);
+      }
+      if (fn === 'NPV') {
+        const rate = toNum(evalFormula(argsRaw[0], curSheet));
+        const cfs: number[] = [];
+        for (const a of argsRaw.slice(1)) {
+          if (a.includes(':')) {
+            for (const v of evalRange(a, curSheet)) cfs.push(toNum(v));
+          } else {
+            cfs.push(toNum(evalFormula(a, curSheet)));
+          }
+        }
+        return cfs.reduce((acc, cf, i) => acc + cf / Math.pow(1 + rate, i + 1), 0);
+      }
+      if (fn === 'IRR') {
+        const cfs = evalRange(argsRaw[0], curSheet).map(toNum);
+        let r = argsRaw[1] ? toNum(evalFormula(argsRaw[1], curSheet)) : 0.1;
+        for (let iter = 0; iter < 100; iter++) {
+          let f = 0;
+          let df = 0;
+          for (let t = 0; t < cfs.length; t++) {
+            f += cfs[t] / Math.pow(1 + r, t);
+            if (t >= 1) df -= (t * cfs[t]) / Math.pow(1 + r, t + 1);
+          }
+          if (Math.abs(f) < 1e-7) return r;
+          if (!Number.isFinite(df) || Math.abs(df) < 1e-12) break;
+          const nextR = r - f / df;
+          if (!Number.isFinite(nextR) || nextR <= -0.99) break;
+          if (Math.abs(nextR - r) < 1e-10) return nextR;
+          r = nextR;
+        }
+        throw new Error(`#NUM! IRR did not converge in ${curSheet}`);
+      }
+      throw new Error(`Unsupported Excel function ${fn} in ${expr}`);
+    }
+
+    // Numeric literal
+    if (/^-?\d+(\.\d+)?$/.test(expr)) {
+      return Number(expr);
+    }
+
+    // Cell reference
+    const parsed = parseRef(expr, curSheet);
+    return evalCell(parsed.sheet, parsed.r, parsed.c);
+  };
+
+  return { evalCell };
+}
+
+function assertWorkbookMatchesFeasibility(state: ProjectState, label: string) {
+  const result = calculateFeasibility(state);
+  const rawWb = buildFeasibilityExcelWorkbook(state, result);
+  const buf = XLSX.write(rawWb, { type: 'buffer', bookType: 'xlsx' });
+  const wb = XLSX.read(buf, { type: 'buffer', cellFormula: true });
+  const { evalCell } = createWorkbookEvaluator(wb);
+
+  const summarySheet = '1. Ringkasan Eksekutif';
+  const cfSheet = '5. Proyeksi Arus Kas';
+
+  // Evaluate EVERY formula cell across all 6 sheets to catch any #REF!, #DIV/0!, #NUM!, NaN
+  for (const name of wb.SheetNames) {
+    const ws = wb.Sheets[name];
+    const refStr = ws['!ref'];
+    if (!refStr) continue;
+    const rng = XLSX.utils.decode_range(refStr);
+    for (let r = rng.s.r; r <= rng.e.r; r++) {
+      for (let c = rng.s.c; c <= rng.e.c; c++) {
+        const cell = ws[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject | undefined;
+        if (cell?.f) {
+          const val = evalCell(name, r, c);
+          if (typeof val === 'number') {
+            assert.ok(Number.isFinite(val), `${label} [${name} r=${r} c=${c}] non-finite: ${val}`);
+          }
+        }
+      }
+    }
+  }
+
+  // Verify WACC and Tax Rate cells on Sheet 1 match Sheet 5 C4 & E4
+  const summaryWs = wb.Sheets[summarySheet];
+  assert.equal(summaryWs['B9']?.f, `'5. Proyeksi Arus Kas'!C4`, `${label}: B9 should reference C4`);
+  assert.equal(summaryWs['B10']?.f, `'5. Proyeksi Arus Kas'!E4`, `${label}: B10 should reference E4`);
+  assert.ok(
+    Math.abs(Number(evalCell(summarySheet, 8, 1)) - state.general.discountRate / 100) < 1e-9,
+    `${label}: evaluated WACC B9 mismatch`,
+  );
+
+  // Locate KPI rows on Summary sheet by column A label
+  const findSummaryRow = (prefix: string): number => {
+    const rng = XLSX.utils.decode_range(summaryWs['!ref']!);
+    for (let r = rng.s.r; r <= rng.e.r; r++) {
+      const a = summaryWs[XLSX.utils.encode_cell({ r, c: 0 })]?.v;
+      if (typeof a === 'string' && a.startsWith(prefix)) return r;
+    }
+    throw new Error(`Row "${prefix}" not found on summary sheet`);
+  };
+
+  const npvVal = Number(evalCell(summarySheet, findSummaryRow('Net Present Value'), 1));
+  assert.ok(Math.abs(npvVal - result.npv) < 1e-2, `${label}: NPV mismatch (${npvVal} vs ${result.npv})`);
+
+  if (result.irr.value !== null) {
+    const irrVal = Number(evalCell(summarySheet, findSummaryRow('Internal Rate of Return'), 1)) * 100;
+    assert.ok(
+      Math.abs(irrVal - result.irr.value) < 1e-4,
+      `${label}: IRR mismatch (${irrVal} vs ${result.irr.value})`,
+    );
+  }
+
+  if (result.pi !== null) {
+    const piVal = Number(evalCell(summarySheet, findSummaryRow('Profitability Index'), 1));
+    assert.ok(
+      Math.abs(piVal - result.pi) < 1e-6,
+      `${label}: PI mismatch (${piVal} vs ${result.pi})`,
+    );
+  }
+
+  const pbSimpleStr = String(evalCell(summarySheet, findSummaryRow('Payback Period (Sederhana)'), 1));
+  assert.equal(pbSimpleStr, result.simplePayback.formatted, `${label}: Simple Payback mismatch`);
+
+  const pbDiscStr = String(evalCell(summarySheet, findSummaryRow('Payback Period (Terdiskonto)'), 1));
+  assert.equal(pbDiscStr, result.discountedPayback.formatted, `${label}: Discounted Payback mismatch`);
+
+  const statusStr = String(evalCell(summarySheet, findSummaryRow('STATUS KELAYAKAN KESELURUHAN'), 1));
+  assert.equal(
+    statusStr,
+    result.overallFeasible ? 'LAYAK DIJALANKAN' : 'TIDAK LAYAK',
+    `${label}: Overall status mismatch`,
+  );
+
+  // Verify Cash Flow sheet annual Net Cash Flow and Cumulative PV match calculateFeasibility
+  const cfWs = wb.Sheets[cfSheet];
+  const cfRng = XLSX.utils.decode_range(cfWs['!ref']!);
+  let ncfRow = -1;
+  for (let r = cfRng.s.r; r <= cfRng.e.r; r++) {
+    if (cfWs[XLSX.utils.encode_cell({ r, c: 0 })]?.v === 'ARUS KAS BERSIH (NET CASH FLOW)') {
+      ncfRow = r;
+      break;
+    }
+  }
+  assert.ok(ncfRow >= 0);
+  result.cashFlows.forEach((cf, t) => {
+    const excelNcf = Number(evalCell(cfSheet, ncfRow, 2 + t));
+    assert.ok(
+      Math.abs(excelNcf - cf.netCashFlow) < 1e-2,
+      `${label}: CashFlow t=${t} NCF mismatch (${excelNcf} vs ${cf.netCashFlow})`,
+    );
+  });
+}
+
+test('Excel workbook formulas match calculateFeasibility across samples, unit pricing, loss carry-forward, and edge cases', () => {
+  const sample1 = createSampleProjectState();
+  assertWorkbookMatchesFeasibility(sample1, 'sample1');
+
+  const sample2 = createAlternativeSampleProjectState();
+  assertWorkbookMatchesFeasibility(sample2, 'sample2');
+
+  // Complex project: unit pricing (daily/monthly), staged CapEx, loss carry-forward, revenue sharing, manual escalation
+  const complexState: ProjectState = {
+    general: {
+      projectName: 'Uji Unit, Loss Carry-Forward & Revenue Sharing',
+      duration: 4,
+      baseYear: 2026,
+      discountRate: 14,
+      taxRate: 22,
+      enableLossCarryForward: true,
+      initialWorkingCapital: 80_000_000,
+      returnWorkingCapital: true,
+      enableRevenueSharing: true,
+      revenueSharingRate: 7.5,
+    },
+    revenues: [
+      {
+        id: 'r-unit',
+        name: 'Penjualan Harian',
+        inputMode: 'unit_price',
+        unitLabel: 'cup',
+        unitPrice: 28_500,
+        unitFrequency: 'daily',
+        yearlyVolumes: [25, 45, 70, 80],
+        yearlyValues: [
+          Math.round(25 * 365 * 28_500),
+          Math.round(45 * 365 * 28_500),
+          Math.round(70 * 365 * 28_500),
+          Math.round(80 * 365 * 28_500),
+        ],
+        hasManualPerYearEdits: true,
+        applyEscalationToManual: true,
+        escalationMode: 'custom',
+        fixedEscalationRate: 5,
+        customEscalationRates: [0, 4, 5, 6],
+      },
+      {
+        id: 'r-direct',
+        name: 'Katering Langsung',
+        inputMode: 'direct',
+        yearlyValues: [50_000_000, 75_000_000, 120_000_000, 120_000_000],
+        hasManualPerYearEdits: true,
+        applyEscalationToManual: false,
+        escalationMode: 'fixed',
+        fixedEscalationRate: 10,
+        customEscalationRates: [0, 10, 10, 10],
+      },
+    ],
+    investments: [
+      {
+        id: 'i-unit-upfront',
+        name: 'Mesin Unit',
+        inputMode: 'unit_price',
+        unitLabel: 'unit',
+        unitPrice: 125_000_000,
+        upfrontQuantity: 2,
+        stagedQuantities: [2, 0, 0, 0, 0],
+        timingMode: 'upfront',
+        upfrontAmount: 250_000_000,
+        stagedAmounts: [250_000_000, 0, 0, 0, 0],
+        isDepreciable: true,
+        usefulLife: 4,
+        salvageValue: 30_000_000,
+      },
+      {
+        id: 'i-unit-staged',
+        name: 'Booth Ekspansi',
+        inputMode: 'unit_price',
+        unitLabel: 'booth',
+        unitPrice: 90_000_000,
+        upfrontQuantity: 1,
+        stagedQuantities: [1, 1, 0, 0, 0],
+        timingMode: 'staged',
+        upfrontAmount: 90_000_000,
+        stagedAmounts: [90_000_000, 90_000_000, 0, 0, 0],
+        isDepreciable: true,
+        usefulLife: 3,
+        salvageValue: 20_000_000,
+      },
+      {
+        id: 'i-zero',
+        name: 'Aset Nol',
+        inputMode: 'direct',
+        timingMode: 'upfront',
+        upfrontAmount: 0,
+        stagedAmounts: [0, 0, 0, 0, 0],
+        isDepreciable: true,
+        usefulLife: 4,
+        salvageValue: 0,
+      },
+    ],
+    opex: [
+      {
+        id: 'o-unit',
+        name: 'Gaji Tim',
+        inputMode: 'unit_price',
+        unitLabel: 'orang',
+        unitPrice: 4_250_000,
+        unitFrequency: 'monthly',
+        yearlyVolumes: [5, 5, 5, 5],
+        yearlyValues: [
+          Math.round(5 * 12 * 4_250_000),
+          Math.round(5 * 12 * 4_250_000),
+          Math.round(5 * 12 * 4_250_000),
+          Math.round(5 * 12 * 4_250_000),
+        ],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'fixed',
+        fixedEscalationRate: 5,
+        customEscalationRates: [0, 5, 5, 5],
+      },
+    ],
+  };
+  assertWorkbookMatchesFeasibility(complexState, 'complexState');
+
+  // Edge case: 1-year project & negative IRR or unachieved payback
+  const oneYearLoss: ProjectState = {
+    ...complexState,
+    general: { ...complexState.general, duration: 1 },
+    revenues: [{ ...complexState.revenues[1], yearlyValues: [100_000_000] }],
+    opex: [{ ...complexState.opex[0], inputMode: 'direct', yearlyValues: [40_000_000] }],
+  };
+  assertWorkbookMatchesFeasibility(oneYearLoss, 'oneYearLoss');
+
+  // Legacy unsynced unit_price item (toggled without entering unitPrice/volumes)
+  const unsyncedLegacy: ProjectState = {
+    ...sample1,
+    revenues: sample1.revenues.map((r, i) =>
+      i === 0 ? { ...r, inputMode: 'unit_price', unitPrice: 0, yearlyVolumes: [0, 0, 0, 0, 0] } : r,
+    ),
+    investments: sample1.investments.map((inv, i) =>
+      i === 0 ? { ...inv, inputMode: 'unit_price', unitPrice: 0, upfrontQuantity: 0 } : inv,
+    ),
+  };
+  // Even before normalizeProjectState, Excel workbook matches calculateFeasibility!
+  assertWorkbookMatchesFeasibility(unsyncedLegacy, 'unsyncedLegacy-raw');
+  // And normalizeProjectState heals legacy unsynced items cleanly back to direct mode
+  const healed = normalizeProjectState(unsyncedLegacy);
+  assert.equal(healed.revenues[0].inputMode, 'direct');
+  assert.equal(healed.investments[0].inputMode, 'direct');
+  assertWorkbookMatchesFeasibility(healed, 'unsyncedLegacy-healed');
+});
+
+import {
+  buildCustomChartDataset,
+  createCustomChartFromPreset,
+  getAvailableChartMetrics,
+} from './chartBuilderData';
+
+test('Custom chart builder presets, dataset series, Year 0 filter, donut breakdown, and project normalization', () => {
+  const sample = createSampleProjectState();
+  const res = calculateFeasibility(sample);
+
+  const metrics = getAvailableChartMetrics(sample);
+  assert.ok(metrics.some((m) => m.key === 'totalRevenue'));
+  assert.ok(metrics.some((m) => m.key === `rev:${sample.revenues[0].id}`));
+  assert.ok(metrics.some((m) => m.key === `opex:${sample.opex[0].id}`));
+  assert.ok(metrics.some((m) => m.key === `inv:${sample.investments[0].id}`));
+  if (sample.general.initialWorkingCapital > 0) {
+    assert.ok(metrics.some((m) => m.key === 'workingCapitalInitial'));
+  }
+
+  // Cashflow overview excludes Year 0 by default
+  const cfPreset = createCustomChartFromPreset('cashflow_overview', sample);
+  const cfDataset = buildCustomChartDataset(cfPreset, sample, res);
+  assert.equal(cfDataset.timeSeriesData.length, sample.general.duration);
+  assert.equal(cfDataset.timeSeriesData[0].name, 'Thn 1');
+  assert.equal(
+    cfDataset.timeSeriesData[0].totalRevenue,
+    Math.round(res.cashFlows[1].totalRevenue),
+  );
+
+  // PV analysis includes Year 0
+  const pvPreset = createCustomChartFromPreset('pv_analysis', sample);
+  const pvDataset = buildCustomChartDataset(pvPreset, sample, res);
+  assert.equal(pvDataset.timeSeriesData.length, sample.general.duration + 1);
+  assert.equal(pvDataset.timeSeriesData[0].name, 'Thn 0');
+  assert.equal(pvDataset.timeSeriesData[0].netCashFlow, Math.round(res.cashFlows[0].netCashFlow));
+
+  // Investment donut includes asset CapEx & working capital initial
+  const invPreset = createCustomChartFromPreset('investment_breakdown', sample);
+  const invDataset = buildCustomChartDataset(invPreset, sample, res);
+  assert.ok(invDataset.donutData.length >= sample.investments.length);
+  const donutSum = invDataset.donutData.reduce((s, d) => s + d.value, 0);
+  assert.equal(donutSum, Math.round(res.totalInvestmentNominal));
+
+  // Normalization preserves valid customCharts and drops invalid entries safely
+  const normalized = normalizeProjectState({
+    ...sample,
+    customCharts: [
+      cfPreset,
+      { ...invPreset, chartType: 'invalid_type' as never, palette: 'unknown' as never },
+      null as never,
+    ],
+  });
+  assert.equal(normalized.customCharts?.length, 2);
+  assert.equal(normalized.customCharts?.[1].chartType, 'bar');
+  assert.equal(normalized.customCharts?.[1].palette, 'ios');
+});
+
+import { computeExecutiveMetrics } from './executiveMetrics';
+
+test('computeExecutiveMetrics calculates margins, driver shares summing to 100%, IRR spread, scenarios, and risk counts', () => {
+  const sample = createSampleProjectState();
+  const res = calculateFeasibility(sample);
+  const summary = computeExecutiveMetrics(sample, res);
+
+  assert.ok(summary.avgEbitdaMarginPct > summary.avgNetMarginPct);
+  assert.ok(summary.operatingRatioPct > 0 && summary.operatingRatioPct < 100);
+  assert.ok(summary.roiPct > 0);
+  assert.equal(
+    summary.irrSpreadPct,
+    res.irr.value !== null ? res.irr.value - sample.general.discountRate : null,
+  );
+  assert.ok(summary.peakRevenueYear !== null);
+  assert.ok(summary.peakNetCashFlowYear !== null);
+  assert.equal(summary.scenarios.length, 3);
+  assert.equal(summary.feasibleCriteriaCount, 4);
+
+  const revShareSum = summary.revenueDrivers.reduce((s, d) => s + d.sharePct, 0);
+  assert.ok(Math.abs(revShareSum - 100) < 1e-6);
+
+  const opexShareSum = summary.opexDrivers.reduce((s, d) => s + d.sharePct, 0);
+  assert.ok(Math.abs(opexShareSum - 100) < 1e-6);
+
+  const invShareSum = summary.investmentDrivers.reduce((s, d) => s + d.sharePct, 0);
+  assert.ok(Math.abs(invShareSum - 100) < 1e-6);
+
+  const totalRiskCheck =
+    summary.riskCounts.Tinggi + summary.riskCounts.Sedang + summary.riskCounts.Rendah;
+  assert.equal(totalRiskCheck, summary.totalRisks);
+});
+
+

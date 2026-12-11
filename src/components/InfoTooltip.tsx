@@ -43,7 +43,7 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({ term, description }) =
       {open && (
         <span
           role="tooltip"
-          className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 p-3 rounded-xl bg-slate-900 dark:bg-[#2C2C2E] text-slate-100 border border-white/10 text-xs leading-relaxed shadow-xl z-50 pointer-events-none text-left font-normal normal-case"
+          className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 p-3 rounded-[14px] bg-[#1C1C1E]/95 dark:bg-[#2C2C2E]/95 backdrop-blur-xl text-slate-100 border border-white/12 text-xs leading-relaxed shadow-[0_8px_24px_rgba(0,0,0,0.28)] z-50 pointer-events-none text-left font-normal normal-case"
         >
           <span className="block font-semibold text-white mb-1">{term}</span>
           <span>{description}</span>

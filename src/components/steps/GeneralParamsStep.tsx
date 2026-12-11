@@ -87,13 +87,13 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
         }
       />
 
-      <div className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 transition-colors">
+      <div className="ios-surface p-5 sm:p-6 transition-colors">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Nama Proyek */}
           <div className="md:col-span-2">
             <label
               htmlFor="project-name"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
             >
               Nama Proyek / Bisnis
             </label>
@@ -103,10 +103,10 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
               value={general.projectName}
               onChange={(e) => onChange({ projectName: e.target.value })}
               placeholder="Contoh: Pabrik Pengolahan Kopi Nusantara"
-              className={`w-full rounded-xl border px-3.5 py-2.5 text-sm text-slate-900 dark:text-white bg-[#F9F9FB] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] focus:outline-none focus:ring-2 focus:ring-[#007AFF]/25 transition-colors placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
+              className={`w-full rounded-[13px] border px-3.5 py-2.5 text-sm font-medium text-[#1C1C1E] dark:text-white bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] focus:outline-none focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all duration-150 placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
                 errors.projectName
-                  ? 'border-[#FF3B30] focus:border-[#FF3B30]'
-                  : 'border-black/[0.08] dark:border-white/[0.12] focus:border-[#007AFF] dark:focus:border-[#0A84FF]'
+                  ? 'border-[#FF3B30] focus:border-[#FF3B30] focus:ring-[#FF3B30]/20'
+                  : 'border-black/[0.07] dark:border-white/[0.11] focus:border-[#007AFF] dark:focus:border-[#0A84FF]'
               }`}
             />
             {errors.projectName && (
@@ -120,11 +120,11 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
           <div>
             <label
               htmlFor="project-duration"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
             >
               Umur Proyek / Periode Analisis (Tahun)
             </label>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3.5">
               <input
                 id="project-duration"
                 type="range"
@@ -133,7 +133,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                 value={general.duration}
                 onChange={(e) => onDurationChange(Number(e.target.value))}
                 aria-label="Slider umur proyek"
-                className="flex-1 accent-[#007AFF] cursor-pointer"
+                className="flex-1 ios-slider accent-[#007AFF]"
               />
               <div className="w-24">
                 <CurrencyInput
@@ -254,14 +254,14 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
       </div>
 
       {/* Catatan Asumsi & Profil Risiko untuk Laporan PDF */}
-      <div className="bg-white dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.06] dark:border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none p-5 sm:p-6 transition-colors space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 dark:border-white/[0.08] pb-4">
+      <div className="ios-surface p-5 sm:p-6 transition-colors space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-4">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#5856D6] to-[#AF52DE] text-white flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-[12px] bg-gradient-to-br from-[#5856D6] to-[#AF52DE] text-white flex items-center justify-center shrink-0 shadow-xs">
               <ShieldAlert className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
                 Catatan Asumsi Bisnis & Profil Risiko
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -275,7 +275,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
           <div>
             <label
               htmlFor="business-assumptions"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
             >
               Asumsi Utama Bisnis & Operasional
             </label>
@@ -287,14 +287,14 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                 onNotesChange({ ...notes, businessAssumptions: e.target.value })
               }
               placeholder="Contoh: Kapasitas produksi 1.200 kg/bulan, utilisasi tahun ke-1 65%, harga jual rata-rata..."
-              className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F9F9FB] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 transition-colors placeholder:text-slate-400 dark:placeholder:text-slate-500"
+              className="w-full rounded-[13px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500"
             />
           </div>
 
           <div>
             <label
               htmlFor="target-market"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
             >
               Target Pasar & Strategi Penjualan
             </label>
@@ -304,7 +304,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
               value={notes.targetMarket}
               onChange={(e) => onNotesChange({ ...notes, targetMarket: e.target.value })}
               placeholder="Contoh: Kafe independen, hotel butik, dan langganan ritel online di area Jabodetabek..."
-              className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F9F9FB] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 transition-colors placeholder:text-slate-400 dark:placeholder:text-slate-500"
+              className="w-full rounded-[13px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500"
             />
           </div>
         </div>

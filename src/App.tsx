@@ -9,13 +9,22 @@ import {
   Sun,
   FolderKanban,
   Sparkles,
+  Share2,
+  CheckCircle2,
+  X,
+  TrendingUp,
+  BarChart3,
+  LayoutDashboard,
 } from 'lucide-react';
 import type { ProjectState, SavedProject } from './types/feasibility';
 import {
   calculateFeasibility,
-  resizeNumberArray,
   validateProjectState,
 } from './utils/feasibilityEngine';
+import {
+  resizeInvestmentItemForDuration,
+  resizeOperatingItemForDuration,
+} from './utils/unitPricing';
 import {
   createAlternativeSampleProjectState,
   createEmptyNotes,
@@ -37,18 +46,26 @@ import { RevenueStep } from './components/steps/RevenueStep';
 import { InvestmentStep } from './components/steps/InvestmentStep';
 import { OpexStep } from './components/steps/OpexStep';
 import { ResultsAnalysisStep } from './components/steps/ResultsAnalysisStep';
+import { ExecutiveDashboard } from './components/ExecutiveDashboard';
 import { PrintReport } from './components/PrintReport';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { AiDocumentImportModal } from './components/AiDocumentImportModal';
+import { ShareSaveModal } from './components/ShareSaveModal';
+import {
+  clearShareTokenFromLocation,
+  decodeProjectShareToken,
+  extractShareTokenFromLocation,
+} from './utils/projectShare';
 
 const THEME_STORAGE_KEY = 'feasibility_study_theme_v1';
 
 const STEPS = [
-  { id: 1, title: 'Parameter Umum', shortLabel: '1. Parameter', dotColor: 'bg-[#007AFF]' },
-  { id: 2, title: 'Pendapatan', shortLabel: '2. Pendapatan', dotColor: 'bg-[#34C759]' },
-  { id: 3, title: 'Investasi', shortLabel: '3. Investasi', dotColor: 'bg-[#FF9500]' },
-  { id: 4, title: 'Biaya Operasional', shortLabel: '4. Biaya Ops', dotColor: 'bg-[#AF52DE]' },
-  { id: 5, title: 'Hasil & Analisis', shortLabel: '5. Hasil & Analisis', dotColor: 'bg-[#00C7BE]' },
+  { id: 0, title: 'Ringkasan Eksekutif', shortLabel: 'Dashboard', dotColor: 'bg-[#007AFF]', activeText: 'text-[#007AFF] dark:text-[#64D2FF]' },
+  { id: 1, title: 'Parameter Umum', shortLabel: 'Parameter', dotColor: 'bg-[#007AFF]', activeText: 'text-[#007AFF] dark:text-[#0A84FF]' },
+  { id: 2, title: 'Pendapatan', shortLabel: 'Pendapatan', dotColor: 'bg-[#34C759]', activeText: 'text-[#15803D] dark:text-[#30D158]' },
+  { id: 3, title: 'Investasi', shortLabel: 'Investasi', dotColor: 'bg-[#FF9500]', activeText: 'text-[#C2410C] dark:text-[#FF9F0A]' },
+  { id: 4, title: 'Biaya Operasional', shortLabel: 'Biaya Ops', dotColor: 'bg-[#AF52DE]', activeText: 'text-[#7E22CE] dark:text-[#BF5AF2]' },
+  { id: 5, title: 'Hasil & Analisis', shortLabel: 'Hasil & Analisis', dotColor: 'bg-[#00C7BE]', activeText: 'text-[#0F766E] dark:text-[#64D2FF]' },
 ] as const;
 
 function loadInitialDarkMode(): boolean {
@@ -68,10 +85,24 @@ export default function App() {
     activeProjectId: string;
   }>(() => loadInitialProjectWorkspace());
   const [isDark, setIsDark] = useState<boolean>(() => loadInitialDarkMode());
-  const [activeStep, setActiveStep] = useState<number>(1);
+  const [activeStep, setActiveStep] = useState<number>(0);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [isProjectsModalOpen, setIsProjectsModalOpen] = useState<boolean>(false);
   const [isAiImportOpen, setIsAiImportOpen] = useState<boolean>(false);
+  const [isShareSaveOpen, setIsShareSaveOpen] = useState<boolean>(false);
+  const [sharedBanner, setSharedBanner] = useState<string | null>(null);
+  const [chartBuilderSignal, setChartBuilderSignal] = useState<number>(0);
+
+  const handleOpenChartBuilder = () => {
+    setActiveStep(5);
+    setChartBuilderSignal((prev) => prev + 1);
+    window.setTimeout(() => {
+      document.getElementById('custom-chart-builder')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 90);
+  };
 
   const activeProject = useMemo(
     () =>
@@ -129,6 +160,45 @@ export default function App() {
     }
   }, [workspace]);
 
+  // Load shared project if opened via a #share=... or ?share=... URL
+  useEffect(() => {
+    let active = true;
+
+    const handleShareUrl = async () => {
+      const token = extractShareTokenFromLocation();
+      if (!token) return;
+      const decodedState = await decodeProjectShareToken(token);
+      if (!active || !decodedState) return;
+
+      const importedProject: SavedProject = {
+        id: generateProjectId(),
+        updatedAt: new Date().toISOString(),
+        state: normalizeProjectState(decodedState),
+      };
+
+      setWorkspace((prev) => ({
+        projects: [...prev.projects, importedProject],
+        activeProjectId: importedProject.id,
+      }));
+      setActiveStep(1);
+      setConfirmReset(false);
+      clearShareTokenFromLocation();
+      setSharedBanner(
+        `Proyek bersama "${importedProject.state.general.projectName}" berhasil dibuka dan tersimpan ke daftar proyek Anda.`,
+      );
+    };
+
+    void handleShareUrl();
+    const onHashChange = () => {
+      void handleShareUrl();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      active = false;
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, []);
+
   // Real-time feasibility calculation (no "Calculate" button needed)
   const result = useMemo(() => calculateFeasibility(state), [state]);
   const validation = useMemo(() => validateProjectState(state), [state]);
@@ -138,28 +208,11 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       general: { ...prev.general, duration: clamped },
-      revenues: prev.revenues.map((r) => ({
-        ...r,
-        yearlyValues: resizeNumberArray(r.yearlyValues, clamped, r.yearlyValues[0] ?? 0),
-        customEscalationRates: resizeNumberArray(
-          r.customEscalationRates,
-          clamped,
-          r.fixedEscalationRate ?? 0,
-        ),
-      })),
-      investments: prev.investments.map((inv) => ({
-        ...inv,
-        stagedAmounts: resizeNumberArray(inv.stagedAmounts, clamped + 1, 0),
-      })),
-      opex: prev.opex.map((o) => ({
-        ...o,
-        yearlyValues: resizeNumberArray(o.yearlyValues, clamped, o.yearlyValues[0] ?? 0),
-        customEscalationRates: resizeNumberArray(
-          o.customEscalationRates,
-          clamped,
-          o.fixedEscalationRate ?? 0,
-        ),
-      })),
+      revenues: prev.revenues.map((r) => resizeOperatingItemForDuration(r, clamped)),
+      investments: prev.investments.map((inv) =>
+        resizeInvestmentItemForDuration(inv, clamped),
+      ),
+      opex: prev.opex.map((o) => resizeOperatingItemForDuration(o, clamped)),
     }));
   };
 
@@ -220,38 +273,93 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F2F2F7] dark:bg-[#000000] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
+    <div className="min-h-screen bg-[#F2F2F7] dark:bg-[#000000] text-[#1C1C1E] dark:text-[#F5F5F7] flex flex-col transition-colors duration-200">
       {/* iOS Translucent Top Navigation Bar */}
-      <header className="bg-white/80 dark:bg-[#1C1C1E]/85 backdrop-blur-xl border-b border-black/[0.08] dark:border-white/[0.1] print:hidden transition-colors">
+      <header className="bg-white/80 dark:bg-[#1C1C1E]/85 backdrop-blur-2xl border-b border-black/[0.06] dark:border-white/[0.08] print:hidden transition-colors">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
-              setActiveStep(1);
+              setActiveStep(0);
             }}
-            className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 group whitespace-nowrap shrink-0"
           >
-            Feasibility Study Calculator
+            <span className="w-9 h-9 rounded-[11px] bg-gradient-to-br from-[#007AFF] via-[#2563EB] to-[#5856D6] text-white flex items-center justify-center shadow-[0_2px_8px_rgba(0,122,255,0.28)] group-hover:scale-[1.03] transition-transform duration-150">
+              <TrendingUp className="w-4.5 h-4.5" aria-hidden="true" />
+            </span>
+            <span className="flex flex-col">
+              <span className="text-[17px] sm:text-lg font-bold tracking-tight text-[#1C1C1E] dark:text-white leading-tight">
+                Feasibility Study Calculator
+              </span>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-tight hidden sm:block">
+                Analisis Kelayakan Investasi & Arus Kas
+              </span>
+            </span>
           </a>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={handleOpenChartBuilder}
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-[12px] bg-[#00C7BE]/14 dark:bg-[#64D2FF]/18 text-[#0F766E] dark:text-[#64D2FF] text-xs sm:text-[13px] font-semibold hover:bg-[#00C7BE]/22 dark:hover:bg-[#64D2FF]/26 active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Buat Grafik</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setIsAiImportOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-gradient-to-r from-[#5856D6]/12 to-[#007AFF]/12 dark:from-[#5E5CE6]/25 dark:to-[#0A84FF]/25 text-[#4F46E5] dark:text-[#93C5FD] text-xs sm:text-sm font-semibold hover:from-[#5856D6]/20 hover:to-[#007AFF]/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-[12px] bg-gradient-to-r from-[#5856D6]/12 to-[#007AFF]/12 dark:from-[#5E5CE6]/25 dark:to-[#0A84FF]/25 text-[#4F46E5] dark:text-[#93C5FD] text-xs sm:text-[13px] font-semibold hover:from-[#5856D6]/20 hover:to-[#007AFF]/20 active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Impor AI</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsProjectsModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-[#5856D6]/12 dark:bg-[#5E5CE6]/25 text-[#5856D6] dark:text-[#A78BFA] text-xs sm:text-sm font-semibold hover:bg-[#5856D6]/20 dark:hover:bg-[#5E5CE6]/35 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-[12px] bg-[#5856D6]/10 dark:bg-[#5E5CE6]/22 text-[#5856D6] dark:text-[#A78BFA] text-xs sm:text-[13px] font-semibold hover:bg-[#5856D6]/18 dark:hover:bg-[#5E5CE6]/32 active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <FolderKanban className="w-4 h-4" aria-hidden="true" />
+              <FolderKanban className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Proyek ({workspace.projects.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsShareSaveOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-xs sm:text-[13px] font-semibold hover:bg-[#0062CC] dark:hover:bg-[#0070E0] shadow-[0_2px_8px_rgba(0,122,255,0.22)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Simpan & Bagikan</span>
+            </button>
+
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block w-px h-5 bg-black/[0.08] dark:bg-white/[0.12] mx-0.5"
+            />
+
+            <button
+              type="button"
+              onClick={handleLoadSample}
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E] text-[#007AFF] dark:text-[#64D2FF] text-xs sm:text-[13px] font-medium hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Muat Contoh Data</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-[12px] text-xs sm:text-[13px] font-medium active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                confirmReset
+                  ? 'bg-[#FF3B30] text-white hover:bg-[#D92D20]'
+                  : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-700 dark:text-slate-200 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{confirmReset ? 'Konfirmasi Reset?' : 'Reset'}</span>
             </button>
 
             <button
@@ -259,7 +367,7 @@ export default function App() {
               onClick={() => setIsDark((prev) => !prev)}
               aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
               aria-pressed={isDark}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-800 dark:text-slate-100 text-xs sm:text-[13px] font-medium hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isDark ? (
                 <Sun className="w-4 h-4 text-[#FFD60A]" aria-hidden="true" />
@@ -268,49 +376,30 @@ export default function App() {
               )}
               <span>{isDark ? 'Terang' : 'Gelap'}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 text-[#007AFF] dark:text-[#64D2FF] text-xs sm:text-sm font-medium hover:bg-[#007AFF]/20 dark:hover:bg-[#0A84FF]/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Database className="w-4 h-4" aria-hidden="true" />
-              <span>Muat Contoh Data</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleReset}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                confirmReset
-                  ? 'bg-[#FF3B30] text-white hover:bg-[#D92D20]'
-                  : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-700 dark:text-slate-200 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
-              }`}
-            >
-              <RotateCcw className="w-4 h-4" aria-hidden="true" />
-              <span>{confirmReset ? 'Konfirmasi Reset?' : 'Reset'}</span>
-            </button>
           </div>
         </div>
       </header>
 
-      {/* Persistent Real-Time Feasibility Indicators */}
-      <SummaryBar
-        result={result}
-        discountRate={state.general.discountRate}
-        projectName={state.general.projectName}
-      />
+      {/* Persistent Real-Time Feasibility Indicators (hidden on Dashboard to prevent KPI duplication) */}
+      {activeStep !== 0 && (
+        <SummaryBar
+          result={result}
+          discountRate={state.general.discountRate}
+          projectName={state.general.projectName}
+        />
+      )}
 
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 print:hidden">
         {/* iOS Segmented Control Stepper */}
         <nav
           aria-label="Langkah Analisis Kelayakan"
-          className="bg-[#E5E5EA]/90 dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/[0.08] rounded-2xl p-1.5 overflow-x-auto transition-colors"
+          className="bg-[#E5E5EA]/85 dark:bg-[#1C1C1E] border border-black/[0.05] dark:border-white/[0.08] rounded-[18px] p-1.5 overflow-x-auto transition-colors"
         >
-          <ol className="flex items-center gap-1 min-w-max sm:grid sm:grid-cols-5">
+          <ol className="flex items-center gap-1 min-w-max sm:grid sm:grid-cols-6">
             {STEPS.map((step) => {
               const isActive = activeStep === step.id;
+              const isPassed = step.id > 0 && activeStep > step.id;
               const hasStepError =
                 (step.id === 1 && Object.keys(validation.general).length > 0) ||
                 (step.id === 2 && Object.keys(validation.revenues).length > 0) ||
@@ -325,13 +414,35 @@ export default function App() {
                     type="button"
                     aria-current={isActive ? 'step' : undefined}
                     onClick={() => setActiveStep(step.id)}
-                    className={`w-full flex items-center justify-center gap-2 px-3.5 py-2 min-h-[44px] rounded-[11px] text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[44px] rounded-[13px] text-xs sm:text-[13px] font-semibold transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
-                        ? 'bg-white dark:bg-[#2C2C2E] text-slate-900 dark:text-white shadow-[0_1px_4px_rgba(0,0,0,0.10)]'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-white dark:bg-[#2C2C2E] text-[#1C1C1E] dark:text-white shadow-[0_2px_8px_rgba(0,0,0,0.09)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-[#1C1C1E] dark:hover:text-white'
                     }`}
                   >
-                    <span>{step.shortLabel}</span>
+                    {step.id === 0 ? (
+                      <LayoutDashboard
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive
+                            ? 'text-[#007AFF] dark:text-[#64D2FF]'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <span
+                        className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold tabular-nums transition-colors ${
+                          isActive
+                            ? `${step.dotColor} text-white`
+                            : isPassed
+                            ? 'bg-[#34C759]/18 text-[#15803D] dark:bg-[#30D158]/22 dark:text-[#30D158]'
+                            : 'bg-black/[0.06] dark:bg-white/[0.1] text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {step.id}
+                      </span>
+                    )}
+                    <span className={isActive ? step.activeText : ''}>{step.shortLabel}</span>
                     {hasStepError && (
                       <AlertTriangle
                         className="w-3.5 h-3.5 shrink-0 text-[#FF3B30] dark:text-[#FF453A]"
@@ -345,11 +456,44 @@ export default function App() {
           </ol>
         </nav>
 
+        {/* Shared Project Confirmation Banner */}
+        {sharedBanner && (
+          <div
+            role="status"
+            className="rounded-[18px] border border-[#34C759]/30 bg-[#EFFAF3] dark:bg-[#11281B] px-4 py-3 text-xs sm:text-sm text-[#15803D] dark:text-[#30D158] flex items-center justify-between gap-3 shadow-xs"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{sharedBanner}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveStep(0);
+                  setSharedBanner(null);
+                }}
+                className="px-3 py-1.5 rounded-[10px] bg-[#34C759] text-white text-xs font-semibold hover:bg-[#28A745] transition-colors cursor-pointer"
+              >
+                Lihat Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => setSharedBanner(null)}
+                aria-label="Tutup notifikasi"
+                className="p-1.5 rounded-[10px] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Global Validation Warning Banner if any errors exist */}
         {validation.hasErrors && (
           <div
             role="alert"
-            className="rounded-2xl border border-[#FF3B30]/30 bg-[#FF3B30]/[0.08] dark:bg-[#FF453A]/[0.15] px-4 py-3 text-xs sm:text-sm text-[#C81E1E] dark:text-[#FF6961] flex items-center gap-2.5"
+            className="rounded-[18px] border border-[#FF3B30]/30 bg-[#FFF5F5] dark:bg-[#291517] px-4 py-3 text-xs sm:text-sm text-[#C81E1E] dark:text-[#FF6961] flex items-center gap-2.5"
           >
             <AlertTriangle className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A] shrink-0" aria-hidden="true" />
             <span>
@@ -359,6 +503,16 @@ export default function App() {
         )}
 
         {/* Active Step View */}
+        {activeStep === 0 && (
+          <ExecutiveDashboard
+            state={state}
+            result={result}
+            isDark={isDark}
+            onNavigateStep={(step) => setActiveStep(step)}
+            onOpenChartBuilder={handleOpenChartBuilder}
+          />
+        )}
+
         {activeStep === 1 && (
           <GeneralParamsStep
             general={state.general}
@@ -447,37 +601,45 @@ export default function App() {
             result={result}
             isDark={isDark}
             onNavigateStep={(step) => setActiveStep(step)}
+            onChangeCustomCharts={(customCharts) =>
+              setState((prev) => ({ ...prev, customCharts }))
+            }
+            chartBuilderOpenSignal={chartBuilderSignal}
           />
         )}
 
         {/* Step Navigation Footer */}
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex items-center justify-between gap-3 pt-2 pb-2">
           <button
             type="button"
-            disabled={activeStep === 1}
-            onClick={() => setActiveStep((prev) => Math.max(1, prev - 1))}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl border border-black/[0.06] dark:border-white/[0.1] bg-white dark:bg-[#1C1C1E] text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#2C2C2E] shadow-[0_1px_4px_rgba(0,0,0,0.04)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            disabled={activeStep === 0}
+            onClick={() => setActiveStep((prev) => Math.max(0, prev - 1))}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-[14px] border border-black/[0.06] dark:border-white/[0.1] bg-white dark:bg-[#1C1C1E] text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#2C2C2E] shadow-[0_1px_4px_rgba(0,0,0,0.04)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             <span>Langkah Sebelumnya</span>
           </button>
 
+          <span className="hidden sm:inline-block text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+            {activeStep === 0 ? 'Ringkasan Eksekutif' : `Langkah ${activeStep} dari 5`}
+          </span>
+
           {activeStep < 5 ? (
             <button
               type="button"
               onClick={() => setActiveStep((prev) => Math.min(5, prev + 1))}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#007AFF] text-white text-sm font-semibold hover:bg-[#0062CC] shadow-[0_2px_8px_rgba(0,122,255,0.25)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4.5 py-2.5 min-h-[44px] rounded-[14px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-sm font-semibold hover:bg-[#0062CC] dark:hover:bg-[#0070E0] shadow-[0_2px_10px_rgba(0,122,255,0.28)] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span>Lanjut: {STEPS[activeStep]?.title}</span>
+              <span>Lanjut: {STEPS[activeStep + 1]?.title}</span>
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => setActiveStep(1)}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl border border-black/[0.06] dark:border-white/[0.1] bg-white dark:bg-[#1C1C1E] text-sm font-medium text-[#007AFF] dark:text-[#0A84FF] hover:bg-slate-50 dark:hover:bg-[#2C2C2E] shadow-[0_1px_4px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => setActiveStep(0)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-[14px] border border-black/[0.06] dark:border-white/[0.1] bg-white dark:bg-[#1C1C1E] text-sm font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:bg-slate-50 dark:hover:bg-[#2C2C2E] shadow-[0_1px_4px_rgba(0,0,0,0.04)] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span>Ubah Parameter dari Awal</span>
+              <span>Kembali ke Dashboard</span>
             </button>
           )}
         </div>
@@ -503,6 +665,35 @@ export default function App() {
         }
         onDuplicateProject={handleDuplicateProject}
         onDeleteProject={handleDeleteProject}
+        onOpenExportImport={() => setIsShareSaveOpen(true)}
+      />
+
+      {/* Save, Export/Import JSON & Share Link Modal */}
+      <ShareSaveModal
+        isOpen={isShareSaveOpen}
+        activeState={state}
+        projects={workspace.projects}
+        onClose={() => setIsShareSaveOpen(false)}
+        onImportProjectsAsNew={(importedStates) => {
+          const now = new Date().toISOString();
+          const createdProjects: SavedProject[] = importedStates.map((item) => ({
+            id: generateProjectId(),
+            updatedAt: now,
+            state: normalizeProjectState(item),
+          }));
+          if (createdProjects.length === 0) return;
+          setWorkspace((prev) => ({
+            projects: [...prev.projects, ...createdProjects],
+            activeProjectId: createdProjects[createdProjects.length - 1].id,
+          }));
+          setActiveStep(1);
+          setConfirmReset(false);
+        }}
+        onReplaceCurrentProject={(importedState) => {
+          setState(normalizeProjectState(importedState));
+          setActiveStep(1);
+          setConfirmReset(false);
+        }}
       />
 
       {/* Optional AI Document Import Modal */}

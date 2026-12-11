@@ -2,9 +2,23 @@ export type EscalationMode = 'fixed' | 'custom' | 'none';
 
 export type InvestmentTimingMode = 'upfront' | 'staged';
 
+export type ItemInputMode = 'direct' | 'unit_price';
+
+export type UnitFrequency = 'yearly' | 'monthly' | 'daily';
+
 export interface OperatingLineItem {
   id: string;
   name: string;
+  /** Optional input mode: direct nominal Rp or Volume × Harga Satuan */
+  inputMode?: ItemInputMode;
+  /** Unit label when inputMode === 'unit_price' (e.g., 'cup', 'unit', 'paket') */
+  unitLabel?: string;
+  /** Unit price/cost in Rp when inputMode === 'unit_price' */
+  unitPrice?: number;
+  /** Volume frequency multiplier: yearly (x1), monthly (x12), daily (x365) */
+  unitFrequency?: UnitFrequency;
+  /** Volume per year for Year 1 .. Year N when inputMode === 'unit_price' */
+  yearlyVolumes?: number[];
   /** Base values for Year 1 .. Year N (length >= duration) */
   yearlyValues: number[];
   /** True when the user manually edited values in Years 2..N */
@@ -21,6 +35,16 @@ export interface OperatingLineItem {
 export interface InvestmentItem {
   id: string;
   name: string;
+  /** Optional input mode: direct nominal Rp or Jumlah Unit × Harga Satuan */
+  inputMode?: ItemInputMode;
+  /** Unit label when inputMode === 'unit_price' (e.g., 'unit', 'mesin', 'm²') */
+  unitLabel?: string;
+  /** Unit price in Rp when inputMode === 'unit_price' */
+  unitPrice?: number;
+  /** Number of units for upfront investment (Year 0) */
+  upfrontQuantity?: number;
+  /** Number of units per year (Year 0 .. Year N) for staged investment */
+  stagedQuantities?: number[];
   timingMode: InvestmentTimingMode;
   /** Used when timingMode === 'upfront' (Year 0) */
   upfrontAmount: number;
@@ -62,12 +86,37 @@ export interface ProjectNotes {
   risks: RiskNote[];
 }
 
+export type CustomChartType = 'bar' | 'stacked_bar' | 'line' | 'area' | 'donut';
+
+export type CustomChartPreset =
+  | 'cashflow_overview'
+  | 'revenue_breakdown'
+  | 'opex_breakdown'
+  | 'investment_breakdown'
+  | 'pv_analysis'
+  | 'custom';
+
+export type CustomChartPalette = 'ios' | 'emerald' | 'sunset' | 'ocean';
+
+export interface CustomChartConfig {
+  id: string;
+  title: string;
+  chartType: CustomChartType;
+  preset: CustomChartPreset;
+  seriesKeys: string[];
+  includeYearZero: boolean;
+  palette: CustomChartPalette;
+  showGrid: boolean;
+  showLegend: boolean;
+}
+
 export interface ProjectState {
   general: GeneralParams;
   revenues: OperatingLineItem[];
   investments: InvestmentItem[];
   opex: OperatingLineItem[];
   notes?: ProjectNotes;
+  customCharts?: CustomChartConfig[];
 }
 
 export interface ScenarioConfig {
