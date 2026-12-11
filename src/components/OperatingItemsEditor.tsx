@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, CopyCheck, Layers } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  CopyCheck,
+  Layers,
+  ChevronDown,
+  AlertTriangle,
+} from 'lucide-react';
 import type {
   EscalationMode,
   ItemInputMode,
@@ -12,7 +19,7 @@ import {
   getFrequencyMultiplier,
   getFrequencyShortLabel,
 } from '../utils/unitPricing';
-import { formatRupiah } from '../utils/formatters';
+import { formatPercent, formatRupiah } from '../utils/formatters';
 import { CurrencyInput } from './CurrencyInput';
 import { IOSSwitch } from './IOSSwitch';
 import { StepVisualBanner, type BannerTheme } from './StepVisualBanner';
@@ -39,6 +46,22 @@ interface OperatingItemsEditorProps {
   unitPlaceholder?: string;
 }
 
+function getItemSummaryText(item: OperatingLineItem): string {
+  const modeLabel =
+    item.inputMode === 'unit_price'
+      ? `Volume × Harga (${formatRupiah(item.unitPrice ?? 0, { compact: true })}/${item.unitLabel?.trim() || 'unit'})`
+      : 'Nominal langsung';
+
+  const escLabel =
+    item.escalationMode === 'fixed'
+      ? `Naik ${formatPercent(item.fixedEscalationRate, 1)}/thn`
+      : item.escalationMode === 'custom'
+      ? 'Kenaikan khusus'
+      : 'Tanpa kenaikan';
+
+  return `${modeLabel} · ${escLabel}`;
+}
+
 export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
   kicker,
   title,
@@ -60,9 +83,41 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
   unitPriceLabel = 'Harga Satuan (Rp)',
   unitPlaceholder = 'unit, paket, orang',
 }) => {
+  // Expand the first item initially so new users immediately see how to fill values,
+  // while keeping additional items neatly collapsed until opened.
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
+    if (items.length > 0) {
+      return { [items[0].id]: true };
+    }
+    return {};
+  });
+  const [showGlobalEscalation, setShowGlobalEscalation] = useState<boolean>(false);
   const [globalMode, setGlobalMode] = useState<EscalationMode>('fixed');
   const [globalFixedRate, setGlobalFixedRate] = useState<number>(5);
   const [globalAppliedMessage, setGlobalAppliedMessage] = useState<string>('');
+
+  const isItemExpanded = (item: OperatingLineItem): boolean => {
+    if ((errors[item.id]?.length ?? 0) > 0) return true;
+    return Boolean(expandedIds[item.id]);
+  };
+
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const allExpanded = items.length > 0 && items.every((item) => isItemExpanded(item));
+
+  const handleToggleAll = () => {
+    if (allExpanded) {
+      setExpandedIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      items.forEach((item) => {
+        next[item.id] = true;
+      });
+      setExpandedIds(next);
+    }
+  };
 
   const handleAddItem = () => {
     const newId = `${itemNoun.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`;
@@ -77,6 +132,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
       customEscalationRates: resizeNumberArray([0], duration, 5),
     };
     onChange([...items, newItem]);
+    setExpandedIds((prev) => ({ ...prev, [newId]: true }));
   };
 
   const handleDeleteItem = (id: string) => {
@@ -127,18 +183,17 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
     }));
     onChange(updated);
     setGlobalAppliedMessage(
-      `Eskalasi "${
+      `Kenaikan "${
         globalMode === 'fixed'
           ? `Tetap ${globalFixedRate}%/thn`
           : globalMode === 'custom'
           ? 'Berbeda tiap tahun'
-          : 'Tanpa eskalasi'
+          : 'Tanpa kenaikan'
       }" diterapkan ke semua ${items.length} item.`,
     );
     window.setTimeout(() => setGlobalAppliedMessage(''), 4000);
   };
 
-  // Compute totals across all items (plus any additional revenue-linked costs) per year
   const escalatedPerItem = items.map((item) => computeEscalatedSeries(item, duration));
   const additionalTotal = additionalYearlyCosts
     ? additionalYearlyCosts.reduce((sum, v) => sum + (v ?? 0), 0)
@@ -150,19 +205,19 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
   const grandTotal = yearlyTotals.reduce((sum, v) => sum + v, 0);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <StepVisualBanner
         kicker={kicker}
         title={title}
         description={subtitle}
         theme={theme}
-        metricLabel={`Akumulasi ${duration} Tahun`}
+        metricLabel={`Total ${duration} Tahun`}
         metricValue={formatRupiah(grandTotal)}
         action={
           <button
             type="button"
             onClick={handleAddItem}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#007AFF] hover:bg-[#0062CC] text-white text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1C1C1E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-[12px] bg-[#007AFF] hover:bg-[#0062CC] text-white text-xs sm:text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>{addButtonLabel}</span>
@@ -172,68 +227,97 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
 
       {middleSection}
 
-      {/* Global Escalation Bar */}
+      {/* Toolbar: Item count, Global Escalation trigger, Expand/Collapse All */}
       {items.length > 0 && (
-        <div className="ios-surface p-4 sm:p-5 transition-colors">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300 min-w-0">
-              <span className="w-8 h-8 rounded-[10px] bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 text-[#007AFF] dark:text-[#0A84FF] flex items-center justify-center shrink-0">
-                <Layers className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div className="truncate">
-                <span className="font-semibold text-[#1C1C1E] dark:text-white">Eskalasi Global: </span>
-                <span className="text-slate-600 dark:text-slate-400 text-xs sm:text-sm">
-                  Samakan kenaikan untuk seluruh item.
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
-              <select
-                aria-label={`Mode eskalasi global untuk ${itemNoun}`}
-                value={globalMode}
-                onChange={(e) => setGlobalMode(e.target.value as EscalationMode)}
-                className="rounded-[12px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3 py-2 min-h-[44px] text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF]"
-              >
-                <option value="fixed">Tetap per tahun (%)</option>
-                <option value="custom">Berbeda tiap tahun</option>
-                <option value="none">Tanpa eskalasi</option>
-              </select>
-
-              {globalMode === 'fixed' && (
-                <div className="w-24">
-                  <CurrencyInput
-                    value={globalFixedRate}
-                    onChange={(val) => setGlobalFixedRate(val)}
-                    ariaLabel="Persentase eskalasi global"
-                    prefix=""
-                    suffix="%"
-                    allowDecimal
-                    min={-100}
-                    max={500}
-                  />
-                </div>
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Daftar {itemNoun} ({items.length})
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              {items.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowGlobalEscalation((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:underline cursor-pointer"
+                  >
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Samakan Kenaikan Semua Item</span>
+                  </button>
+                  <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleAll}
+                    className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white cursor-pointer"
+                  >
+                    {allExpanded ? 'Ringkas Semua' : 'Buka Semua'}
+                  </button>
+                </>
               )}
-
-              <button
-                type="button"
-                onClick={handleApplyGlobalEscalation}
-                className="px-4 py-2 min-h-[44px] rounded-[12px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-xs sm:text-sm font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/30 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Terapkan ke Semua Item
-              </button>
             </div>
           </div>
-          {globalAppliedMessage && (
-            <p className="mt-2.5 text-xs text-[#15803D] dark:text-[#30D158] font-medium">
-              {globalAppliedMessage}
-            </p>
+
+          {showGlobalEscalation && items.length > 1 && (
+            <div className="ios-surface px-4 py-3.5 sm:px-5 transition-colors">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                  <span className="font-semibold text-[#1C1C1E] dark:text-white">
+                    Samakan Kenaikan Tahunan:{' '}
+                  </span>
+                  Atur persentase kenaikan yang sama untuk seluruh {items.length} item sekaligus.
+                </div>
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                  <select
+                    aria-label={`Mode eskalasi global untuk ${itemNoun}`}
+                    value={globalMode}
+                    onChange={(e) => setGlobalMode(e.target.value as EscalationMode)}
+                    className="rounded-[11px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3 py-2 min-h-[40px] text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF]"
+                  >
+                    <option value="fixed">Tetap per tahun (%)</option>
+                    <option value="custom">Berbeda tiap tahun</option>
+                    <option value="none">Tanpa kenaikan</option>
+                  </select>
+
+                  {globalMode === 'fixed' && (
+                    <div className="w-24">
+                      <CurrencyInput
+                        value={globalFixedRate}
+                        onChange={(val) => setGlobalFixedRate(val)}
+                        ariaLabel="Persentase eskalasi global"
+                        prefix=""
+                        suffix="%"
+                        allowDecimal
+                        min={-100}
+                        max={500}
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleApplyGlobalEscalation}
+                    className="px-3.5 py-2 min-h-[40px] rounded-[11px] bg-[#007AFF] text-white text-xs font-semibold hover:bg-[#0062CC] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Terapkan
+                  </button>
+                </div>
+              </div>
+              {globalAppliedMessage && (
+                <p className="mt-2 text-xs text-[#15803D] dark:text-[#30D158] font-medium">
+                  {globalAppliedMessage}
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}
 
       {/* Empty State */}
       {items.length === 0 ? (
-        <div className="ios-surface p-10 text-center">
+        <div className="ios-surface p-8 sm:p-10 text-center">
           <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white">{emptyTitle}</h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
             {emptyDescription}
@@ -248,520 +332,569 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {items.map((item, itemIdx) => {
             const effectiveSeries = escalatedPerItem[itemIdx] ?? [];
             const itemTotal = effectiveSeries.reduce((sum, v) => sum + v, 0);
             const itemErrors = errors[item.id] ?? [];
+            const expanded = isItemExpanded(item);
 
             return (
               <div
                 key={item.id}
-                className="ios-surface p-5 sm:p-6 transition-colors"
+                className="ios-surface overflow-hidden transition-colors"
               >
-                {/* Item Header Row */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <div className="flex-1 min-w-0">
-                    <label
-                      htmlFor={`item-name-${item.id}`}
-                      className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                    >
-                      Nama {itemNoun} #{itemIdx + 1}
-                    </label>
-                    <input
-                      id={`item-name-${item.id}`}
-                      type="text"
-                      value={item.name}
-                      onChange={(e) =>
-                        updateItem(item.id, (prev) => ({ ...prev, name: e.target.value }))
-                      }
-                      placeholder={`Nama ${itemNoun.toLowerCase()}`}
-                      className="w-full max-w-md rounded-[13px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm font-semibold text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all"
-                    />
-                  </div>
+                {/* Compact Header Bar (Always Visible) */}
+                <div className="px-4 py-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleExpanded(item.id)}
+                    aria-expanded={expanded}
+                    className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer group"
+                  >
+                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-[9px] bg-[#F2F2F7] dark:bg-[#2C2C2E] text-xs font-bold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                      {itemIdx + 1}
+                    </span>
 
-                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm sm:text-[15px] font-bold text-[#1C1C1E] dark:text-white truncate group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
+                          {item.name.trim() || `${itemNoun} #${itemIdx + 1}`}
+                        </span>
+                        {itemErrors.length > 0 && (
+                          <AlertTriangle
+                            className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A] shrink-0"
+                            aria-label="Ada input perlu diperbaiki"
+                          />
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {getItemSummaryText(item)}
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                     <div className="text-right">
-                      <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        Total Proyeksi ({duration} Thn)
+                      <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                        Total {duration} Thn
                       </span>
-                      <span className="text-sm sm:text-[15px] font-bold font-mono tabular-nums text-[#1C1C1E] dark:text-white">
-                        {formatRupiah(itemTotal)}
+                      <span className="text-xs sm:text-sm font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
+                        {formatRupiah(itemTotal, { compact: true })}
                       </span>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => handleQuickFillFromYear1(item.id)}
-                      title="Salin nilai Tahun 1 ke seluruh tahun berikutnya"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-[12px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/30 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={() => toggleExpanded(item.id)}
+                      aria-label={expanded ? `Tutup rincian ${item.name}` : `Edit rincian ${item.name}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[40px] rounded-[11px] bg-[#F2F2F7] dark:bg-[#2C2C2E] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
                     >
-                      <CopyCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Isi Cepat dari Thn 1</span>
+                      <span className="hidden sm:inline">{expanded ? 'Tutup' : 'Edit'}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform duration-150 ${
+                          expanded ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleDeleteItem(item.id)}
                       aria-label={`Hapus ${item.name || itemNoun}`}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-[12px] bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.15] text-[#C81E1E] dark:text-[#FF6961] text-xs font-semibold hover:bg-[#FF3B30]/16 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                      title={`Hapus ${item.name || itemNoun}`}
+                      className="inline-flex items-center justify-center w-10 h-10 rounded-[11px] text-slate-400 hover:text-[#C81E1E] dark:hover:text-[#FF6961] hover:bg-[#FF3B30]/10 transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Hapus</span>
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
 
-                {itemErrors.length > 0 && (
-                  <div className="mt-3 rounded-[13px] bg-[#FF3B30]/[0.08] border border-[#FF3B30]/25 px-3.5 py-2.5 text-xs text-[#C81E1E] dark:text-[#FF6961]">
-                    {itemErrors.map((err, i) => (
-                      <p key={i}>{err}</p>
-                    ))}
-                  </div>
-                )}
-
-                {/* Input Mode & Escalation Controls */}
-                <div className="mt-4 flex flex-col gap-3 bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 rounded-[16px] px-4 py-3.5">
-                  {/* Mode Input: Direct vs Volume x Harga Satuan */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Metode Input:
-                      </span>
-                      <div className="inline-flex items-center gap-1 p-1 bg-[#E5E5EA]/90 dark:bg-[#1C1C1E] rounded-[12px]">
-                        {(
-                          [
-                            { id: 'direct', label: 'Nominal Langsung (Rp)' },
-                            { id: 'unit_price', label: 'Volume × Harga Satuan' },
-                          ] as { id: ItemInputMode; label: string }[]
-                        ).map((mode) => {
-                          const active = (item.inputMode ?? 'direct') === mode.id;
-                          return (
-                            <button
-                              key={mode.id}
-                              type="button"
-                              onClick={() =>
-                                updateItem(item.id, (prev) => {
-                                  if (mode.id === 'unit_price') {
-                                    const freq = prev.unitFrequency ?? 'yearly';
-                                    const mult = getFrequencyMultiplier(freq);
-                                    const unitPrice = prev.unitPrice ?? 0;
-                                    const existingVols = prev.yearlyVolumes;
-                                    const hasNonZeroVols = Boolean(
-                                      existingVols && existingVols.some((v) => v > 0),
-                                    );
-                                    const nextVols = hasNonZeroVols
-                                      ? resizeNumberArray(
-                                          existingVols!,
-                                          duration,
-                                          existingVols![0] ?? 0,
-                                        )
-                                      : unitPrice > 0
-                                      ? resizeNumberArray(
-                                          prev.yearlyValues.map((v) =>
-                                            Math.round(v / (unitPrice * mult)),
-                                          ),
-                                          duration,
-                                          0,
-                                        )
-                                      : new Array(duration).fill(0);
-                                    return {
-                                      ...prev,
-                                      inputMode: 'unit_price',
-                                      unitLabel: prev.unitLabel ?? 'unit',
-                                      unitPrice,
-                                      unitFrequency: freq,
-                                      yearlyVolumes: nextVols,
-                                      yearlyValues: computeOperatingValuesFromUnits(
-                                        nextVols,
-                                        unitPrice,
-                                        freq,
-                                        duration,
-                                      ),
-                                    };
-                                  }
-                                  return {
-                                    ...prev,
-                                    inputMode: 'direct',
-                                  };
-                                })
-                              }
-                              className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-[9px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                                active
-                                  ? 'bg-white dark:bg-[#3A3A3C] text-slate-900 dark:text-white shadow-[0_1px_3px_rgba(0,0,0,0.12)]'
-                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                              }`}
-                            >
-                              {mode.label}
-                            </button>
-                          );
-                        })}
+                {/* Expanded Editor Body (Flattened, No Nested Cards) */}
+                {expanded && (
+                  <div className="px-4 pb-5 pt-4 sm:px-5 border-t border-black/[0.06] dark:border-white/[0.08] space-y-5">
+                    {itemErrors.length > 0 && (
+                      <div className="rounded-[12px] bg-[#FF3B30]/[0.08] border border-[#FF3B30]/25 px-3.5 py-2.5 text-xs text-[#C81E1E] dark:text-[#FF6961]">
+                        {itemErrors.map((err, i) => (
+                          <p key={i}>{err}</p>
+                        ))}
                       </div>
-                    </div>
-
-                    {item.inputMode === 'unit_price' && (
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Nilai Dasar = Volume × Periode × {unitPriceLabel.replace(' (Rp)', '')}
-                      </span>
                     )}
-                  </div>
 
-                  {/* Unit Pricing Parameters */}
-                  {item.inputMode === 'unit_price' && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
-                      <div>
+                    {/* Row 1: Name + Quick Fill */}
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                      <div className="flex-1 max-w-md">
                         <label
-                          htmlFor={`unit-price-${item.id}`}
-                          className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                          htmlFor={`item-name-${item.id}`}
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
                         >
-                          {unitPriceLabel}
-                        </label>
-                        <CurrencyInput
-                          id={`unit-price-${item.id}`}
-                          value={item.unitPrice ?? 0}
-                          onChange={(newPrice) =>
-                            updateItem(item.id, (prev) => {
-                              const volumes = resizeNumberArray(
-                                prev.yearlyVolumes ?? [],
-                                duration,
-                                prev.yearlyVolumes?.[0] ?? 0,
-                              );
-                              return {
-                                ...prev,
-                                unitPrice: newPrice,
-                                yearlyVolumes: volumes,
-                                yearlyValues: computeOperatingValuesFromUnits(
-                                  volumes,
-                                  newPrice,
-                                  prev.unitFrequency,
-                                  duration,
-                                ),
-                              };
-                            })
-                          }
-                          ariaLabel={`${unitPriceLabel} ${item.name}`}
-                          min={0}
-                        />
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor={`unit-label-${item.id}`}
-                          className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-                        >
-                          Nama Satuan (Opsional)
+                          Nama {itemNoun}
                         </label>
                         <input
-                          id={`unit-label-${item.id}`}
+                          id={`item-name-${item.id}`}
                           type="text"
-                          value={item.unitLabel ?? ''}
+                          value={item.name}
                           onChange={(e) =>
-                            updateItem(item.id, (prev) => ({
-                              ...prev,
-                              unitLabel: e.target.value,
-                            }))
+                            updateItem(item.id, (prev) => ({ ...prev, name: e.target.value }))
                           }
-                          placeholder={unitPlaceholder}
-                          className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] px-3.5 py-2.5 min-h-[44px] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 transition-colors"
+                          placeholder={`Contoh: ${defaultNewName}`}
+                          className="w-full rounded-[12px] border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2 min-h-[42px] text-sm font-semibold text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all"
                         />
                       </div>
 
+                      <button
+                        type="button"
+                        onClick={() => handleQuickFillFromYear1(item.id)}
+                        title="Salin nilai Tahun 1 ke seluruh tahun berikutnya"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-[12px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/30 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <CopyCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Samakan Nilai dari Tahun 1</span>
+                      </button>
+                    </div>
+
+                    {/* Row 2: Input Mode & Escalation Controls */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-4 border-t border-black/[0.05] dark:border-white/[0.06]">
+                      {/* Input Method */}
                       <div>
-                        <label
-                          htmlFor={`unit-freq-${item.id}`}
-                          className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
-                        >
-                          Periode Volume
-                        </label>
-                        <select
-                          id={`unit-freq-${item.id}`}
-                          value={item.unitFrequency ?? 'yearly'}
-                          onChange={(e) => {
-                            const nextFreq = e.target.value as UnitFrequency;
-                            updateItem(item.id, (prev) => {
-                              const volumes = resizeNumberArray(
-                                prev.yearlyVolumes ?? [],
-                                duration,
-                                prev.yearlyVolumes?.[0] ?? 0,
-                              );
-                              return {
-                                ...prev,
-                                unitFrequency: nextFreq,
-                                yearlyVolumes: volumes,
-                                yearlyValues: computeOperatingValuesFromUnits(
-                                  volumes,
-                                  prev.unitPrice ?? 0,
-                                  nextFreq,
-                                  duration,
-                                ),
-                              };
-                            });
-                          }}
-                          className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] px-3 py-2.5 min-h-[44px] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF]"
-                        >
-                          <option value="yearly">Per Tahun (×1)</option>
-                          <option value="monthly">Per Bulan (×12)</option>
-                          <option value="daily">Per Hari (×365)</option>
-                        </select>
+                        <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                          Cara Mengisi Nilai
+                        </span>
+                        <div className="inline-flex items-center gap-1 p-1 bg-[#F2F2F7] dark:bg-[#2C2C2E] rounded-[12px]">
+                          {(
+                            [
+                              { id: 'direct', label: 'Nominal Langsung (Rp)' },
+                              { id: 'unit_price', label: 'Volume × Harga Satuan' },
+                            ] as { id: ItemInputMode; label: string }[]
+                          ).map((mode) => {
+                            const active = (item.inputMode ?? 'direct') === mode.id;
+                            return (
+                              <button
+                                key={mode.id}
+                                type="button"
+                                onClick={() =>
+                                  updateItem(item.id, (prev) => {
+                                    if (mode.id === 'unit_price') {
+                                      const freq = prev.unitFrequency ?? 'yearly';
+                                      const mult = getFrequencyMultiplier(freq);
+                                      const unitPrice = prev.unitPrice ?? 0;
+                                      const existingVols = prev.yearlyVolumes;
+                                      const hasNonZeroVols = Boolean(
+                                        existingVols && existingVols.some((v) => v > 0),
+                                      );
+                                      const nextVols = hasNonZeroVols
+                                        ? resizeNumberArray(
+                                            existingVols!,
+                                            duration,
+                                            existingVols![0] ?? 0,
+                                          )
+                                        : unitPrice > 0
+                                        ? resizeNumberArray(
+                                            prev.yearlyValues.map((v) =>
+                                              Math.round(v / (unitPrice * mult)),
+                                            ),
+                                            duration,
+                                            0,
+                                          )
+                                        : new Array(duration).fill(0);
+                                      return {
+                                        ...prev,
+                                        inputMode: 'unit_price',
+                                        unitLabel: prev.unitLabel ?? 'unit',
+                                        unitPrice,
+                                        unitFrequency: freq,
+                                        yearlyVolumes: nextVols,
+                                        yearlyValues: computeOperatingValuesFromUnits(
+                                          nextVols,
+                                          unitPrice,
+                                          freq,
+                                          duration,
+                                        ),
+                                      };
+                                    }
+                                    return {
+                                      ...prev,
+                                      inputMode: 'direct',
+                                    };
+                                  })
+                                }
+                                className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-[9px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                  active
+                                    ? 'bg-white dark:bg-[#3A3A3C] text-slate-900 dark:text-white shadow-[0_1px_3px_rgba(0,0,0,0.12)]'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                              >
+                                {mode.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Escalation Mode */}
+                      <div>
+                        <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                          Kenaikan Tahunan (Inflasi / Pertumbuhan)
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="inline-flex items-center gap-1 p-1 bg-[#F2F2F7] dark:bg-[#2C2C2E] rounded-[12px]">
+                            {(
+                              [
+                                { id: 'fixed', label: 'Tetap / thn' },
+                                { id: 'custom', label: 'Tiap thn' },
+                                { id: 'none', label: 'Tanpa naik' },
+                              ] as const
+                            ).map((mode) => (
+                              <button
+                                key={mode.id}
+                                type="button"
+                                onClick={() =>
+                                  updateItem(item.id, (prev) => ({
+                                    ...prev,
+                                    escalationMode: mode.id,
+                                  }))
+                                }
+                                className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-[9px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                  item.escalationMode === mode.id
+                                    ? 'bg-white dark:bg-[#3A3A3C] text-slate-900 dark:text-white shadow-[0_1px_3px_rgba(0,0,0,0.12)]'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                              >
+                                {mode.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {item.escalationMode === 'fixed' && (
+                            <div className="w-24">
+                              <CurrencyInput
+                                value={item.fixedEscalationRate}
+                                onChange={(val) =>
+                                  updateItem(item.id, (prev) => ({
+                                    ...prev,
+                                    fixedEscalationRate: val,
+                                  }))
+                                }
+                                ariaLabel={`Persentase eskalasi tetap untuk ${item.name}`}
+                                prefix=""
+                                suffix="%"
+                                allowDecimal
+                                min={-100}
+                                max={500}
+                              />
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  )}
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      Mode Eskalasi:
-                    </span>
-                    <div className="inline-flex items-center gap-1 p-1 bg-[#E5E5EA]/90 dark:bg-[#1C1C1E] rounded-[12px]">
-                      {(
-                        [
-                          { id: 'fixed', label: 'Tetap / thn' },
-                          { id: 'custom', label: 'Berbeda tiap thn' },
-                          { id: 'none', label: 'Tanpa eskalasi' },
-                        ] as const
-                      ).map((mode) => (
-                        <button
-                          key={mode.id}
-                          type="button"
-                          onClick={() =>
-                            updateItem(item.id, (prev) => ({
-                              ...prev,
-                              escalationMode: mode.id,
-                            }))
-                          }
-                          className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-[9px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                            item.escalationMode === mode.id
-                              ? 'bg-white dark:bg-[#3A3A3C] text-slate-900 dark:text-white shadow-[0_1px_3px_rgba(0,0,0,0.12)]'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          {mode.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {item.escalationMode === 'fixed' && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-slate-600 dark:text-slate-300">
-                          Kenaikan:
-                        </span>
-                        <div className="w-24">
+                    {/* Unit Pricing Parameters (shown only when unit_price is active) */}
+                    {item.inputMode === 'unit_price' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-black/[0.05] dark:border-white/[0.06]">
+                        <div>
+                          <label
+                            htmlFor={`unit-price-${item.id}`}
+                            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                          >
+                            {unitPriceLabel}
+                          </label>
                           <CurrencyInput
-                            value={item.fixedEscalationRate}
-                            onChange={(val) =>
+                            id={`unit-price-${item.id}`}
+                            value={item.unitPrice ?? 0}
+                            onChange={(newPrice) =>
+                              updateItem(item.id, (prev) => {
+                                const volumes = resizeNumberArray(
+                                  prev.yearlyVolumes ?? [],
+                                  duration,
+                                  prev.yearlyVolumes?.[0] ?? 0,
+                                );
+                                return {
+                                  ...prev,
+                                  unitPrice: newPrice,
+                                  yearlyVolumes: volumes,
+                                  yearlyValues: computeOperatingValuesFromUnits(
+                                    volumes,
+                                    newPrice,
+                                    prev.unitFrequency,
+                                    duration,
+                                  ),
+                                };
+                              })
+                            }
+                            ariaLabel={`${unitPriceLabel} ${item.name}`}
+                            min={0}
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`unit-label-${item.id}`}
+                            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                          >
+                            Nama Satuan (Opsional)
+                          </label>
+                          <input
+                            id={`unit-label-${item.id}`}
+                            type="text"
+                            value={item.unitLabel ?? ''}
+                            onChange={(e) =>
                               updateItem(item.id, (prev) => ({
                                 ...prev,
-                                fixedEscalationRate: val,
+                                unitLabel: e.target.value,
                               }))
                             }
-                            ariaLabel={`Persentase eskalasi tetap untuk ${item.name}`}
-                            prefix=""
-                            suffix="%"
-                            allowDecimal
-                            min={-100}
-                            max={500}
+                            placeholder={unitPlaceholder}
+                            className="w-full rounded-[12px] border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3.5 py-2.5 min-h-[44px] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 transition-colors"
                           />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`unit-freq-${item.id}`}
+                            className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+                          >
+                            Periode Volume
+                          </label>
+                          <select
+                            id={`unit-freq-${item.id}`}
+                            value={item.unitFrequency ?? 'yearly'}
+                            onChange={(e) => {
+                              const nextFreq = e.target.value as UnitFrequency;
+                              updateItem(item.id, (prev) => {
+                                const volumes = resizeNumberArray(
+                                  prev.yearlyVolumes ?? [],
+                                  duration,
+                                  prev.yearlyVolumes?.[0] ?? 0,
+                                );
+                                return {
+                                  ...prev,
+                                  unitFrequency: nextFreq,
+                                  yearlyVolumes: volumes,
+                                  yearlyValues: computeOperatingValuesFromUnits(
+                                    volumes,
+                                    prev.unitPrice ?? 0,
+                                    nextFreq,
+                                    duration,
+                                  ),
+                                };
+                              });
+                            }}
+                            className="w-full rounded-[12px] border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3 py-2.5 min-h-[44px] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF]"
+                          >
+                            <option value="yearly">Per Tahun (×1)</option>
+                            <option value="monthly">Per Bulan (×12)</option>
+                            <option value="daily">Per Hari (×365)</option>
+                          </select>
                         </div>
                       </div>
                     )}
-                  </div>
 
-                  {item.hasManualPerYearEdits && item.escalationMode !== 'none' && (
-                    <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
-                      <IOSSwitch
-                        id={`manual-esc-${item.id}`}
-                        checked={item.applyEscalationToManual}
-                        onChange={(checked) =>
-                          updateItem(item.id, (prev) => ({
-                            ...prev,
-                            applyEscalationToManual: checked,
-                          }))
-                        }
-                        label="Tetap terapkan eskalasi pada input manual"
-                        description={
-                          item.applyEscalationToManual
-                            ? 'Eskalasi diterapkan di atas nilai manual.'
-                            : 'Nonaktif untuk menghindari eskalasi ganda.'
-                        }
-                      />
-                    </div>
-                  )}
-                </div>
+                    {item.hasManualPerYearEdits && item.escalationMode !== 'none' && (
+                      <div className="pt-3 border-t border-black/[0.05] dark:border-white/[0.06]">
+                        <IOSSwitch
+                          id={`manual-esc-${item.id}`}
+                          checked={item.applyEscalationToManual}
+                          onChange={(checked) =>
+                            updateItem(item.id, (prev) => ({
+                              ...prev,
+                              applyEscalationToManual: checked,
+                            }))
+                          }
+                          label="Tetap terapkan kenaikan otomatis di atas input tahunan"
+                          description={
+                            item.applyEscalationToManual
+                              ? 'Kenaikan tahunan dihitung di atas angka yang Anda isi.'
+                              : 'Nonaktif agar angka manual Anda dipakai apa adanya.'
+                          }
+                        />
+                      </div>
+                    )}
 
-                {/* Per-Year Horizontal Table */}
-                <div className="mt-4 overflow-x-auto pb-1">
-                  <table className="w-full border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
-                        <th className="py-2 pr-3 text-left font-medium whitespace-nowrap min-w-[150px]">
-                          Komponen
-                        </th>
-                        {Array.from({ length: duration }, (_, i) => (
-                          <th
-                            key={i}
-                            className="py-2 px-2 text-right font-medium whitespace-nowrap min-w-[140px]"
-                          >
-                            Thn {i + 1} ({baseYear + i + 1})
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                      {item.inputMode === 'unit_price' ? (
-                        <>
-                          <tr>
-                            <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                              Volume ({item.unitLabel?.trim() || 'unit'}/{getFrequencyShortLabel(item.unitFrequency)})
-                            </td>
-                            {Array.from({ length: duration }, (_, idx) => {
-                              const vol = item.yearlyVolumes?.[idx] ?? 0;
-                              return (
-                                <td key={idx} className="py-2 px-1.5">
-                                  <CurrencyInput
-                                    value={vol}
-                                    onChange={(newVol) =>
-                                      updateItem(item.id, (prev) => {
-                                        const nextVolumes = resizeNumberArray(
-                                          prev.yearlyVolumes ?? [],
-                                          duration,
-                                          0,
-                                        );
-                                        if (idx === 0 && !prev.hasManualPerYearEdits) {
-                                          nextVolumes.fill(newVol);
-                                        } else {
-                                          nextVolumes[idx] = newVol;
-                                        }
-                                        return {
-                                          ...prev,
-                                          yearlyVolumes: nextVolumes,
-                                          yearlyValues: computeOperatingValuesFromUnits(
-                                            nextVolumes,
-                                            prev.unitPrice ?? 0,
-                                            prev.unitFrequency,
-                                            duration,
-                                          ),
-                                          hasManualPerYearEdits:
-                                            idx > 0 ? true : prev.hasManualPerYearEdits,
-                                        };
-                                      })
-                                    }
-                                    ariaLabel={`Volume ${item.name} Tahun ${idx + 1}`}
-                                    prefix=""
-                                    suffix={item.unitLabel?.trim() || undefined}
-                                    allowDecimal
-                                    min={0}
-                                  />
+                    {/* Per-Year Horizontal Table */}
+                    <div className="pt-2">
+                      {duration > 5 && (
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500 mb-1.5">
+                          Geser tabel ke samping untuk mengisi tahun ke-1 hingga tahun ke-{duration}.
+                        </p>
+                      )}
+                      <div className="overflow-x-auto pb-1">
+                        <table className="w-full border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
+                              <th className="py-2 pr-3 text-left font-medium whitespace-nowrap min-w-[145px]">
+                                Komponen
+                              </th>
+                              {Array.from({ length: duration }, (_, i) => (
+                                <th
+                                  key={i}
+                                  className="py-2 px-2 text-right font-medium whitespace-nowrap min-w-[135px]"
+                                >
+                                  Thn {i + 1} ({baseYear + i + 1})
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                            {item.inputMode === 'unit_price' ? (
+                              <>
+                                <tr>
+                                  <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                    Volume ({item.unitLabel?.trim() || 'unit'}/{getFrequencyShortLabel(item.unitFrequency)})
+                                  </td>
+                                  {Array.from({ length: duration }, (_, idx) => {
+                                    const vol = item.yearlyVolumes?.[idx] ?? 0;
+                                    return (
+                                      <td key={idx} className="py-2 px-1.5">
+                                        <CurrencyInput
+                                          value={vol}
+                                          onChange={(newVol) =>
+                                            updateItem(item.id, (prev) => {
+                                              const nextVolumes = resizeNumberArray(
+                                                prev.yearlyVolumes ?? [],
+                                                duration,
+                                                0,
+                                              );
+                                              if (idx === 0 && !prev.hasManualPerYearEdits) {
+                                                nextVolumes.fill(newVol);
+                                              } else {
+                                                nextVolumes[idx] = newVol;
+                                              }
+                                              return {
+                                                ...prev,
+                                                yearlyVolumes: nextVolumes,
+                                                yearlyValues: computeOperatingValuesFromUnits(
+                                                  nextVolumes,
+                                                  prev.unitPrice ?? 0,
+                                                  prev.unitFrequency,
+                                                  duration,
+                                                ),
+                                                hasManualPerYearEdits:
+                                                  idx > 0 ? true : prev.hasManualPerYearEdits,
+                                              };
+                                            })
+                                          }
+                                          ariaLabel={`Volume ${item.name} Tahun ${idx + 1}`}
+                                          prefix=""
+                                          suffix={item.unitLabel?.trim() || undefined}
+                                          allowDecimal
+                                          min={0}
+                                        />
+                                      </td>
+                                    );
+                                  })}
+                                </tr>
+                                <tr>
+                                  <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                    Nilai Dasar (Vol × Harga)
+                                  </td>
+                                  {Array.from({ length: duration }, (_, idx) => (
+                                    <td
+                                      key={idx}
+                                      className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                                    >
+                                      {formatRupiah(item.yearlyValues[idx] ?? 0)}
+                                    </td>
+                                  ))}
+                                </tr>
+                              </>
+                            ) : (
+                              <tr>
+                                <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                  Nilai Dasar (Rp)
                                 </td>
-                              );
-                            })}
-                          </tr>
-                          <tr>
-                            <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                              Nilai Dasar (Vol × Harga)
-                            </td>
-                            {Array.from({ length: duration }, (_, idx) => (
-                              <td
-                                key={idx}
-                                className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200 whitespace-nowrap"
-                              >
-                                {formatRupiah(item.yearlyValues[idx] ?? 0)}
-                              </td>
-                            ))}
-                          </tr>
-                        </>
-                      ) : (
-                        <tr>
-                          <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                            Nilai Dasar (Rp)
-                          </td>
-                          {Array.from({ length: duration }, (_, idx) => {
-                            const val = item.yearlyValues[idx] ?? 0;
-                            return (
-                              <td key={idx} className="py-2 px-1.5">
-                                <CurrencyInput
-                                  value={val}
-                                  onChange={(newVal) =>
-                                    updateItem(item.id, (prev) => {
-                                      const nextValues = resizeNumberArray(
-                                        prev.yearlyValues,
-                                        duration,
-                                        0,
-                                      );
-                                      if (idx === 0 && !prev.hasManualPerYearEdits) {
-                                        nextValues.fill(newVal);
-                                      } else {
-                                        nextValues[idx] = newVal;
-                                      }
-                                      return {
-                                        ...prev,
-                                        yearlyValues: nextValues,
-                                        hasManualPerYearEdits:
-                                          idx > 0 ? true : prev.hasManualPerYearEdits,
-                                      };
-                                    })
-                                  }
-                                  ariaLabel={`${item.name} Tahun ${idx + 1}`}
-                                  min={0}
-                                />
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      )}
+                                {Array.from({ length: duration }, (_, idx) => {
+                                  const val = item.yearlyValues[idx] ?? 0;
+                                  return (
+                                    <td key={idx} className="py-2 px-1.5">
+                                      <CurrencyInput
+                                        value={val}
+                                        onChange={(newVal) =>
+                                          updateItem(item.id, (prev) => {
+                                            const nextValues = resizeNumberArray(
+                                              prev.yearlyValues,
+                                              duration,
+                                              0,
+                                            );
+                                            if (idx === 0 && !prev.hasManualPerYearEdits) {
+                                              nextValues.fill(newVal);
+                                            } else {
+                                              nextValues[idx] = newVal;
+                                            }
+                                            return {
+                                              ...prev,
+                                              yearlyValues: nextValues,
+                                              hasManualPerYearEdits:
+                                                idx > 0 ? true : prev.hasManualPerYearEdits,
+                                            };
+                                          })
+                                        }
+                                        ariaLabel={`${item.name} Tahun ${idx + 1}`}
+                                        min={0}
+                                      />
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            )}
 
-                      {item.escalationMode === 'custom' && (
-                        <tr>
-                          <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                            Eskalasi (%)
-                          </td>
-                          {Array.from({ length: duration }, (_, idx) => (
-                            <td key={idx} className="py-2 px-1.5">
-                              {idx === 0 ? (
-                                <div className="text-right pr-3 py-2 text-slate-400 dark:text-slate-500 font-mono tabular-nums">
-                                  Dasar (0%)
-                                </div>
-                              ) : (
-                                <CurrencyInput
-                                  value={item.customEscalationRates[idx] ?? 0}
-                                  onChange={(newRate) =>
-                                    updateItem(item.id, (prev) => {
-                                      const nextRates = resizeNumberArray(
-                                        prev.customEscalationRates,
-                                        duration,
-                                        0,
-                                      );
-                                      nextRates[idx] = newRate;
-                                      return { ...prev, customEscalationRates: nextRates };
-                                    })
-                                  }
-                                  ariaLabel={`Eskalasi ${item.name} Tahun ${idx + 1}`}
-                                  prefix=""
-                                  suffix="%"
-                                  allowDecimal
-                                  min={-100}
-                                  max={500}
-                                />
-                              )}
-                            </td>
-                          ))}
-                        </tr>
-                      )}
+                            {item.escalationMode === 'custom' && (
+                              <tr>
+                                <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                  Kenaikan (%)
+                                </td>
+                                {Array.from({ length: duration }, (_, idx) => (
+                                  <td key={idx} className="py-2 px-1.5">
+                                    {idx === 0 ? (
+                                      <div className="text-right pr-3 py-2 text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+                                        Dasar (0%)
+                                      </div>
+                                    ) : (
+                                      <CurrencyInput
+                                        value={item.customEscalationRates[idx] ?? 0}
+                                        onChange={(newRate) =>
+                                          updateItem(item.id, (prev) => {
+                                            const nextRates = resizeNumberArray(
+                                              prev.customEscalationRates,
+                                              duration,
+                                              0,
+                                            );
+                                            nextRates[idx] = newRate;
+                                            return { ...prev, customEscalationRates: nextRates };
+                                          })
+                                        }
+                                        ariaLabel={`Eskalasi ${item.name} Tahun ${idx + 1}`}
+                                        prefix=""
+                                        suffix="%"
+                                        allowDecimal
+                                        min={-100}
+                                        max={500}
+                                      />
+                                    )}
+                                  </td>
+                                ))}
+                              </tr>
+                            )}
 
-                      <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
-                        <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                          Efektif Setelah Eskalasi
-                        </td>
-                        {effectiveSeries.map((eff, idx) => (
-                          <td
-                            key={idx}
-                            className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
-                          >
-                            {formatRupiah(eff)}
-                          </td>
-                        ))}
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                            <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
+                              <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                                Nilai Efektif Akhir
+                              </td>
+                              {effectiveSeries.map((eff, idx) => (
+                                <td
+                                  key={idx}
+                                  className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
+                                >
+                                  {formatRupiah(eff)}
+                                </td>
+                              ))}
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -783,7 +916,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                 )}
               </div>
               <span className="text-sm font-bold font-mono tabular-nums text-[#15803D] dark:text-[#30D158]">
-                Akumulasi {duration} Tahun: {formatRupiah(grandTotal)}
+                Total {duration} Tahun: {formatRupiah(grandTotal)}
               </span>
             </div>
             <div className="overflow-x-auto">

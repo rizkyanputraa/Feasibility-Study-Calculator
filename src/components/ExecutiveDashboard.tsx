@@ -245,6 +245,28 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         </div>
       </section>
 
+      {/* Helpful Quick-Start Bar when project has no data yet */}
+      {result.totalRevenueNominal === 0 && result.totalInvestmentNominal === 0 && (
+        <div className="ios-surface px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors">
+          <div>
+            <p className="text-sm font-semibold text-[#1C1C1E] dark:text-white">
+              Proyek masih kosong — mulai isi data dalam 4 langkah mudah
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Lengkapi Info Dasar, Pendapatan, Investasi, dan Biaya Operasional untuk melihat hasil kelayakan secara otomatis.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateStep(1)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-[12px] bg-[#007AFF] text-white text-xs font-semibold hover:bg-[#0062CC] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span>Mulai Langkah 1</span>
+            <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Band 2: 4 Separate Vivid KPI Cards */}
       <section
         aria-label="Indikator Utama Kelayakan Investasi"

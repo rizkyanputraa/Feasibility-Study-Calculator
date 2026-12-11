@@ -738,9 +738,9 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
         ) : (
           <div className="space-y-4">
             {(state.notes.businessAssumptions.trim() || state.notes.targetMarket.trim()) && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
                 {state.notes.businessAssumptions.trim() && (
-                  <div className="rounded-2xl bg-[#F9F9FB] dark:bg-[#2C2C2E]/60 border border-black/[0.04] dark:border-white/[0.06] p-3.5">
+                  <div>
                     <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                       Asumsi Utama Bisnis
                     </span>
@@ -750,7 +750,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                   </div>
                 )}
                 {state.notes.targetMarket.trim() && (
-                  <div className="rounded-2xl bg-[#F9F9FB] dark:bg-[#2C2C2E]/60 border border-black/[0.04] dark:border-white/[0.06] p-3.5">
+                  <div className="md:border-l md:border-black/[0.06] md:dark:border-white/[0.08] md:pl-5">
                     <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                       Target Pasar & Strategi
                     </span>

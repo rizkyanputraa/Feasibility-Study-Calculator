@@ -19,14 +19,14 @@ export const RevenueStep: React.FC<RevenueStepProps> = ({
 }) => {
   return (
     <OperatingItemsEditor
-      kicker="Langkah 2 dari 5 · Arus Masuk"
-      title="2. Proyeksi Pendapatan (Multi-Sumber)"
-      subtitle="Tambahkan sumber pendapatan proyek, isi nilai per tahun atau gunakan isi cepat dari Tahun 1, dan atur eskalasi kenaikan."
+      kicker="Langkah 2 dari 5 · Pemasukan Usaha"
+      title="2. Proyeksi Pendapatan"
+      subtitle="Catat sumber pemasukan usaha Anda beserta perkiraan kenaikan tiap tahun."
       theme="emerald"
       itemNoun="Sumber Pendapatan"
       defaultNewName="Sumber Pendapatan"
       emptyTitle="Belum ada sumber pendapatan"
-      emptyDescription="Tambahkan minimal satu sumber pendapatan (misalnya Penjualan Produk, Jasa, atau Sewa) untuk memproyeksikan arus kas masuk."
+      emptyDescription="Tambahkan minimal satu sumber pendapatan (misalnya Penjualan Produk, Jasa, atau Sewa) untuk mulai menghitung kelayakan usaha."
       addButtonLabel="Tambah Sumber Pendapatan"
       items={revenues}
       duration={duration}

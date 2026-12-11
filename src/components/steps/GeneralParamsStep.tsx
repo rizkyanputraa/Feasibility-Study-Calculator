@@ -1,5 +1,5 @@
-import React from 'react';
-import { Plus, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronDown, Plus, ShieldAlert, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import type {
   GeneralParams,
   ProjectNotes,
@@ -28,6 +28,8 @@ const RISK_LEVEL_BADGE: Record<RiskLevel, string> = {
   Tinggi: 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]',
 };
 
+const DURATION_PRESETS = [3, 5, 10, 15];
+
 export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
   general,
   notes,
@@ -37,6 +39,14 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
   onDurationChange,
   onOpenAiImport,
 }) => {
+  const [showAdvancedTax, setShowAdvancedTax] = useState<boolean>(false);
+  const [showNotesSection, setShowNotesSection] = useState<boolean>(false);
+
+  const hasAnyNotes =
+    notes.businessAssumptions.trim().length > 0 ||
+    notes.targetMarket.trim().length > 0 ||
+    notes.risks.length > 0;
+
   const handleAddRisk = () => {
     const newRisk: RiskNote = {
       id: `risk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -65,31 +75,32 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <StepVisualBanner
-        kicker="Langkah 1 dari 5 · Fondasi Model"
-        title="1. Parameter Umum Proyek"
-        description="Tentukan identitas proyek, horizon analisis (1–30 tahun), tingkat diskonto (WACC), dan kebijakan pajak penghasilan sebagai dasar perhitungan arus kas."
+        kicker="Langkah 1 dari 5 · Informasi Dasar"
+        title="1. Info Proyek & Asumsi Utama"
+        description="Isi nama proyek, lama usaha berjalan, target keuntungan minimal, dan tarif pajak sebagai dasar perhitungan."
         theme="blue"
-        metricLabel="Horizon Proyeksi"
-        metricValue={`${general.baseYear} – ${general.baseYear + general.duration} (${general.duration} Tahun)`}
+        metricLabel="Periode Analisis"
+        metricValue={`${general.baseYear}–${general.baseYear + general.duration} (${general.duration} Thn)`}
         action={
           onOpenAiImport ? (
             <button
               type="button"
               onClick={onOpenAiImport}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#5856D6]/12 dark:bg-[#5E5CE6]/25 text-[#5856D6] dark:text-[#A78BFA] text-xs font-semibold hover:bg-[#5856D6]/20 dark:hover:bg-[#5E5CE6]/35 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#5856D6]/12 dark:bg-[#5E5CE6]/25 text-[#5856D6] dark:text-[#A78BFA] text-xs font-semibold hover:bg-[#5856D6]/20 dark:hover:bg-[#5E5CE6]/35 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Impor Dokumen (Opsional · AI)</span>
+              <span>Isi Otomatis dari Dokumen (AI)</span>
             </button>
           ) : undefined
         }
       />
 
+      {/* Core 5 Fields */}
       <div className="ios-surface p-5 sm:p-6 transition-colors">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Nama Proyek */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+          {/* 1. Nama Proyek */}
           <div className="md:col-span-2">
             <label
               htmlFor="project-name"
@@ -102,8 +113,8 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
               type="text"
               value={general.projectName}
               onChange={(e) => onChange({ projectName: e.target.value })}
-              placeholder="Contoh: Pabrik Pengolahan Kopi Nusantara"
-              className={`w-full rounded-[13px] border px-3.5 py-2.5 text-sm font-medium text-[#1C1C1E] dark:text-white bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] focus:outline-none focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all duration-150 placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
+              placeholder="Contoh: Kedai Kopi Nusantara atau Pabrik Roti"
+              className={`w-full rounded-[13px] border px-3.5 py-2.5 min-h-[44px] text-sm font-medium text-[#1C1C1E] dark:text-white bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] focus:outline-none focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all duration-150 placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
                 errors.projectName
                   ? 'border-[#FF3B30] focus:border-[#FF3B30] focus:ring-[#FF3B30]/20'
                   : 'border-black/[0.07] dark:border-white/[0.11] focus:border-[#007AFF] dark:focus:border-[#0A84FF]'
@@ -116,14 +127,32 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
             )}
           </div>
 
-          {/* Umur Proyek */}
+          {/* 2. Lama Proyek */}
           <div>
-            <label
-              htmlFor="project-duration"
-              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
-            >
-              Umur Proyek / Periode Analisis (Tahun)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="project-duration"
+                className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100"
+              >
+                Lama Proyek (Tahun)
+              </label>
+              <div className="flex items-center gap-1">
+                {DURATION_PRESETS.map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => onDurationChange(yr)}
+                    className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                      general.duration === yr
+                        ? 'bg-[#007AFF] text-white'
+                        : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
+                    }`}
+                  >
+                    {yr} Thn
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="flex items-center gap-3.5">
               <input
                 id="project-duration"
@@ -132,7 +161,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                 max={30}
                 value={general.duration}
                 onChange={(e) => onDurationChange(Number(e.target.value))}
-                aria-label="Slider umur proyek"
+                aria-label="Slider lama proyek"
                 className="flex-1 ios-slider accent-[#007AFF]"
               />
               <div className="w-24">
@@ -152,17 +181,17 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
               </div>
             </div>
             <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-              Rentang 1–30 tahun. Tahun ke-0 ({general.baseYear}) adalah awal investasi; operasi berjalan pada Tahun 1–{general.duration}.
+              Tahun ke-0 ({general.baseYear}) untuk modal awal; operasional dihitung dari Tahun 1 s.d. Tahun {general.duration}.
             </p>
           </div>
 
-          {/* Tahun Dasar */}
+          {/* 3. Tahun Mulai */}
           <div>
             <label
               htmlFor="base-year"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
             >
-              Tahun Dasar (Tahun ke-0 = Awal Investasi)
+              Tahun Mulai Investasi (Tahun 0)
             </label>
             <CurrencyInput
               id="base-year"
@@ -176,20 +205,20 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
               error={errors.baseYear}
             />
             <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-              Periode proyeksi: {general.baseYear} (Thn 0) s.d. {general.baseYear + general.duration} (Thn {general.duration}).
+              Operasi tahun pertama dimulai pada {general.baseYear + 1} sampai {general.baseYear + general.duration}.
             </p>
           </div>
 
-          {/* Discount Rate / WACC */}
+          {/* 4. Target Keuntungan / WACC */}
           <div>
             <label
               htmlFor="discount-rate"
-              className="flex items-center text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="flex items-center text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
             >
-              Discount Rate / WACC (%)
+              Target Imbal Hasil / WACC (%)
               <InfoTooltip
-                term="Weighted Average Cost of Capital (WACC)"
-                description="Tingkat pengembalian minimum yang disyaratkan investor/kreditor (biaya modal rata-rata tertimbang). Digunakan untuk mendiskontokan arus kas masa depan ke nilai sekarang."
+                term="Discount Rate / WACC"
+                description="Tingkat keuntungan minimal per tahun yang diharapkan (misal bunga pinjaman/biaya modal). Proyek dinilai layak jika IRR lebih tinggi dari angka ini."
               />
             </label>
             <CurrencyInput
@@ -205,15 +234,15 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
               error={errors.discountRate}
             />
             <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-              Acuan kelayakan IRR: IRR harus lebih besar dari nilai WACC ini.
+              Batas minimal pengembalian per tahun (umumnya 10%–15% per tahun).
             </p>
           </div>
 
-          {/* Tarif Pajak Penghasilan */}
+          {/* 5. Tarif Pajak */}
           <div>
             <label
               htmlFor="tax-rate"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
             >
               Tarif Pajak Penghasilan (%)
             </label>
@@ -230,193 +259,241 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
               error={errors.taxRate}
             />
             <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-              Default PPh Badan Indonesia adalah 22%. Pajak dikenakan pada laba kena pajak positif.
+              Standar PPh Badan di Indonesia 22% (dikenakan hanya saat laba positif).
             </p>
           </div>
-
-          {/* Kompensasi Kerugian */}
-          <div className="md:col-span-2 pt-4 border-t border-slate-100 dark:border-white/[0.08]">
-            <IOSSwitch
-              id="loss-carry-switch"
-              checked={general.enableLossCarryForward}
-              onChange={(checked) => onChange({ enableLossCarryForward: checked })}
-              label="Aktifkan Kompensasi Kerugian Tahun Sebelumnya (Loss Carry-Forward)"
-              description="Jika dinonaktifkan, laba kena pajak negatif langsung menghasilkan pajak Rp 0 tanpa mengurangi pajak tahun berikutnya."
-              labelSuffix={
-                <InfoTooltip
-                  term="Kompensasi Kerugian Fiskal"
-                  description="Jika tahun sebelumnya mengalami rugi fiskal (laba kena pajak negatif), kerugian tersebut dapat dikompensasikan untuk mengurangi laba kena pajak di tahun-tahun berikutnya hingga habis."
-                />
-              }
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Catatan Asumsi & Profil Risiko untuk Laporan PDF */}
-      <div className="ios-surface p-5 sm:p-6 transition-colors space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-[12px] bg-gradient-to-br from-[#5856D6] to-[#AF52DE] text-white flex items-center justify-center shrink-0 shadow-xs">
-              <ShieldAlert className="w-5 h-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
-                Catatan Asumsi Bisnis & Profil Risiko
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Dokumentasikan asumsi kapasitas, target pasar, dan mitigasi risiko agar otomatis tampil di ringkasan hasil dan laporan PDF.
-              </p>
-            </div>
-          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div>
-            <label
-              htmlFor="business-assumptions"
-              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
-            >
-              Asumsi Utama Bisnis & Operasional
-            </label>
-            <textarea
-              id="business-assumptions"
-              rows={3}
-              value={notes.businessAssumptions}
-              onChange={(e) =>
-                onNotesChange({ ...notes, businessAssumptions: e.target.value })
-              }
-              placeholder="Contoh: Kapasitas produksi 1.200 kg/bulan, utilisasi tahun ke-1 65%, harga jual rata-rata..."
-              className="w-full rounded-[13px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500"
+        {/* Progressive Disclosure: Pengaturan Pajak Lanjutan */}
+        <div className="mt-5 pt-4 border-t border-black/[0.06] dark:border-white/[0.08]">
+          <button
+            type="button"
+            onClick={() => setShowAdvancedTax((prev) => !prev)}
+            aria-expanded={showAdvancedTax}
+            className="w-full flex items-center justify-between gap-3 py-1 text-left cursor-pointer group"
+          >
+            <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
+              <SlidersHorizontal className="w-4 h-4 text-slate-400 group-hover:text-[#007AFF]" aria-hidden="true" />
+              <span>Pengaturan Pajak Lanjutan (Kompensasi Kerugian)</span>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                · {general.enableLossCarryForward ? 'Aktif' : 'Nonaktif'}
+              </span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${
+                showAdvancedTax ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
             />
-          </div>
+          </button>
 
-          <div>
-            <label
-              htmlFor="target-market"
-              className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
-            >
-              Target Pasar & Strategi Penjualan
-            </label>
-            <textarea
-              id="target-market"
-              rows={3}
-              value={notes.targetMarket}
-              onChange={(e) => onNotesChange({ ...notes, targetMarket: e.target.value })}
-              placeholder="Contoh: Kafe independen, hotel butik, dan langganan ritel online di area Jabodetabek..."
-              className="w-full rounded-[13px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500"
-            />
-          </div>
-        </div>
-
-        <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-white/[0.08]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Daftar Risiko & Rencana Mitigasi ({notes.risks.length})
-              </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Catat potensi hambatan operasional atau pasar beserta langkah pengendaliannya.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleAddRisk}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-[#007AFF] text-white text-xs font-semibold hover:bg-[#0062CC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Tambah Risiko</span>
-            </button>
-          </div>
-
-          {notes.risks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/[0.12] px-4 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
-              Belum ada catatan risiko. Klik &ldquo;Tambah Risiko&rdquo; jika ingin menyertakan analisis risiko ke dalam laporan PDF.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {notes.risks.map((riskItem, idx) => (
-                <div
-                  key={riskItem.id}
-                  className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-[#F9F9FB] dark:bg-[#2C2C2E]/60 p-3.5 sm:p-4 space-y-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Risiko #{idx + 1}
-                      </span>
-                      <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[riskItem.level]}`}
-                      >
-                        {riskItem.level}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveRisk(riskItem.id)}
-                      aria-label={`Hapus risiko ${idx + 1}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#C81E1E] dark:text-[#FF6961] hover:bg-[#FF3B30]/10 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Hapus</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                    <div className="md:col-span-5">
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Deskripsi Risiko
-                      </label>
-                      <input
-                        type="text"
-                        value={riskItem.risk}
-                        onChange={(e) =>
-                          handleUpdateRisk(riskItem.id, { risk: e.target.value })
-                        }
-                        placeholder="Contoh: Kenaikan harga bahan baku"
-                        className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF]"
-                      />
-                    </div>
-
-                    <div className="md:col-span-2">
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Tingkat Dampak
-                      </label>
-                      <select
-                        value={riskItem.level}
-                        onChange={(e) =>
-                          handleUpdateRisk(riskItem.id, {
-                            level: e.target.value as RiskLevel,
-                          })
-                        }
-                        className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF]"
-                      >
-                        <option value="Rendah">Rendah</option>
-                        <option value="Sedang">Sedang</option>
-                        <option value="Tinggi">Tinggi</option>
-                      </select>
-                    </div>
-
-                    <div className="md:col-span-5">
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Rencana Mitigasi
-                      </label>
-                      <input
-                        type="text"
-                        value={riskItem.mitigation}
-                        onChange={(e) =>
-                          handleUpdateRisk(riskItem.id, { mitigation: e.target.value })
-                        }
-                        placeholder="Contoh: Kontrak pasokan jangka panjang & stok penyangga"
-                        className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF]"
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
+          {showAdvancedTax && (
+            <div className="mt-3 pt-3 border-t border-black/[0.05] dark:border-white/[0.06]">
+              <IOSSwitch
+                id="loss-carry-switch"
+                checked={general.enableLossCarryForward}
+                onChange={(checked) => onChange({ enableLossCarryForward: checked })}
+                label="Aktifkan Kompensasi Kerugian Tahun Sebelumnya (Loss Carry-Forward)"
+                description="Jika aktif, kerugian pajak di tahun awal otomatis mengurangi beban pajak saat bisnis mulai untung."
+                labelSuffix={
+                  <InfoTooltip
+                    term="Kompensasi Kerugian Fiskal"
+                    description="Jika tahun sebelumnya mengalami rugi fiskal (laba kena pajak negatif), kerugian tersebut dapat dikompensasikan untuk mengurangi laba kena pajak di tahun berikutnya."
+                  />
+                }
+              />
             </div>
           )}
         </div>
+      </div>
+
+      {/* Collapsible Notes & Risk Profile */}
+      <div className="ios-surface px-5 py-4 sm:px-6 sm:py-5 transition-colors">
+        <button
+          type="button"
+          onClick={() => setShowNotesSection((prev) => !prev)}
+          aria-expanded={showNotesSection}
+          className="w-full flex items-center justify-between gap-3 text-left cursor-pointer group"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-[11px] bg-[#5856D6]/12 dark:bg-[#5E5CE6]/25 text-[#5856D6] dark:text-[#A78BFA] flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-4.5 h-4.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-semibold text-[#1C1C1E] dark:text-white group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
+                  Catatan Bisnis & Daftar Risiko (Opsional)
+                </h3>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {hasAnyNotes
+                    ? `· ${notes.risks.length} risiko tercatat`
+                    : '· Untuk kelengkapan laporan PDF & Excel'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                Tambahkan catatan kapasitas produksi, target pasar, atau mitigasi risiko jika perlu.
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] shrink-0">
+            <span className="hidden sm:inline">{showNotesSection ? 'Tutup' : 'Isi Catatan'}</span>
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-150 ${
+                showNotesSection ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </span>
+        </button>
+
+        {showNotesSection && (
+          <div className="mt-4 pt-4 border-t border-black/[0.06] dark:border-white/[0.08] space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div>
+                <label
+                  htmlFor="business-assumptions"
+                  className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
+                >
+                  Asumsi Utama Bisnis & Operasional
+                </label>
+                <textarea
+                  id="business-assumptions"
+                  rows={3}
+                  value={notes.businessAssumptions}
+                  onChange={(e) =>
+                    onNotesChange({ ...notes, businessAssumptions: e.target.value })
+                  }
+                  placeholder="Contoh: Kapasitas produksi 1.200 kg/bulan, utilisasi tahun ke-1 65%, harga jual rata-rata..."
+                  className="w-full rounded-[13px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="target-market"
+                  className="block text-sm font-semibold text-[#1C1C1E] dark:text-slate-100 mb-1.5"
+                >
+                  Target Pasar & Strategi Penjualan
+                </label>
+                <textarea
+                  id="target-market"
+                  rows={3}
+                  value={notes.targetMarket}
+                  onChange={(e) => onNotesChange({ ...notes, targetMarket: e.target.value })}
+                  placeholder="Contoh: Kafe independen, hotel butik, dan langganan ritel online di area Jabodetabek..."
+                  className="w-full rounded-[13px] border border-black/[0.07] dark:border-white/[0.11] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2.5 text-sm text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-black/[0.06] dark:border-white/[0.08]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Daftar Risiko & Mitigasi ({notes.risks.length})
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Catat potensi kendala beserta langkah pengendaliannya.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddRisk}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#007AFF] text-white text-xs font-semibold hover:bg-[#0062CC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>Tambah Risiko</span>
+                </button>
+              </div>
+
+              {notes.risks.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                  Belum ada risiko dicatat. Klik &ldquo;Tambah Risiko&rdquo; jika diperlukan.
+                </p>
+              ) : (
+                <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                  {notes.risks.map((riskItem, idx) => (
+                    <div key={riskItem.id} className="py-3.5 first:pt-1 last:pb-0 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Risiko #{idx + 1}
+                          </span>
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[riskItem.level]}`}
+                          >
+                            {riskItem.level}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRisk(riskItem.id)}
+                          aria-label={`Hapus risiko ${idx + 1}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-[#C81E1E] dark:text-[#FF6961] hover:bg-[#FF3B30]/10 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Hapus</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                        <div className="md:col-span-5">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Deskripsi Risiko
+                          </label>
+                          <input
+                            type="text"
+                            value={riskItem.risk}
+                            onChange={(e) =>
+                              handleUpdateRisk(riskItem.id, { risk: e.target.value })
+                            }
+                            placeholder="Contoh: Kenaikan harga bahan baku"
+                            className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF]"
+                          />
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Dampak
+                          </label>
+                          <select
+                            value={riskItem.level}
+                            onChange={(e) =>
+                              handleUpdateRisk(riskItem.id, {
+                                level: e.target.value as RiskLevel,
+                              })
+                            }
+                            className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF]"
+                          >
+                            <option value="Rendah">Rendah</option>
+                            <option value="Sedang">Sedang</option>
+                            <option value="Tinggi">Tinggi</option>
+                          </select>
+                        </div>
+
+                        <div className="md:col-span-5">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Rencana Mitigasi
+                          </label>
+                          <input
+                            type="text"
+                            value={riskItem.mitigation}
+                            onChange={(e) =>
+                              handleUpdateRisk(riskItem.id, { mitigation: e.target.value })
+                            }
+                            placeholder="Contoh: Kontrak pasokan jangka panjang"
+                            className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
