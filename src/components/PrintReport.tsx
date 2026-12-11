@@ -1,11 +1,14 @@
 import React from 'react';
 import type {
+  CurrencyCode,
   FeasibilityResult,
   ProjectState,
   ScenarioComparisonItem,
 } from '../types/feasibility';
+import { CURRENCY_META, normalizeCurrencyCode } from '../utils/currencies';
 import { calculateScenarioComparison } from '../utils/feasibilityEngine';
-import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
+import { computeAnnualFinancialRatios } from '../utils/financialRatios';
+import { formatDisplayCurrency, formatIndex, formatPercent } from '../utils/formatters';
 
 interface PrintReportProps {
   state: ProjectState;
@@ -15,6 +18,12 @@ interface PrintReportProps {
 
 export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenarios }) => {
   const effectiveScenarios = scenarios ?? calculateScenarioComparison(state);
+  const ratioReport = computeAnnualFinancialRatios(state, result);
+  const displayCurrency: CurrencyCode = normalizeCurrencyCode(state.general.displayCurrency);
+  const fmtMoney = (amountInIdr: number) =>
+    formatDisplayCurrency(amountInIdr, displayCurrency, state.general);
+  const fmtRatio = (val: number | null) =>
+    val !== null && Number.isFinite(val) ? formatPercent(val, 1) : '—';
   const notes = state.notes;
   const hasNotes = Boolean(
     notes &&
@@ -37,7 +46,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
           <p className="text-[11px] text-slate-500">
             Periode {state.general.baseYear}–{state.general.baseYear + state.general.duration} (
             {state.general.duration} tahun) · WACC {formatPercent(state.general.discountRate, 1)} · Pajak{' '}
-            {formatPercent(state.general.taxRate, 1)}
+            {formatPercent(state.general.taxRate, 1)} · Mata Uang: {CURRENCY_META[displayCurrency].code}
           </p>
         </div>
       </div>
@@ -45,7 +54,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
       <div className="grid grid-cols-4 gap-3">
         <div className="border border-slate-300 rounded p-2">
           <div className="text-[10px] text-slate-500">NPV</div>
-          <div className="text-sm font-bold font-mono tabular-nums">{formatRupiah(result.npv)}</div>
+          <div className="text-sm font-bold font-mono tabular-nums">{fmtMoney(result.npv)}</div>
           <div className="text-[10px]">{result.isNpvFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</div>
         </div>
         <div className="border border-slate-300 rounded p-2">
@@ -99,7 +108,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
                 <td className="py-1 px-2 text-right font-mono">
                   Pend {config.revenueDeltaPct >= 0 ? `+${config.revenueDeltaPct}%` : `${config.revenueDeltaPct}%`} · Biaya {config.opexDeltaPct >= 0 ? `+${config.opexDeltaPct}%` : `${config.opexDeltaPct}%`}
                 </td>
-                <td className="py-1 px-2 text-right font-mono tabular-nums">{formatRupiah(sRes.npv)}</td>
+                <td className="py-1 px-2 text-right font-mono tabular-nums">{fmtMoney(sRes.npv)}</td>
                 <td className="py-1 px-2 text-right font-mono tabular-nums">
                   {sRes.irr.value !== null ? formatPercent(sRes.irr.value) : '—'}
                 </td>
@@ -157,6 +166,85 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
         </div>
       )}
 
+      {/* Rasio Keuangan Tahunan */}
+      {ratioReport.yearlyRatios.length > 0 && (
+        <div>
+          <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-1.5">
+            Rasio Keuangan Tahunan (Rata-rata EBITDA Margin: {fmtRatio(ratioReport.summary.avgEbitdaMarginPct)} · Net Margin: {fmtRatio(ratioReport.summary.avgNetMarginPct)} · BOPO: {fmtRatio(ratioReport.summary.avgOperatingRatioPct)} · ROIC: {fmtRatio(ratioReport.summary.avgRoicPct)})
+          </h2>
+          <table className="w-full border-collapse text-[10px] border border-slate-200">
+            <thead>
+              <tr className="border-b border-slate-300 bg-slate-100">
+                <th className="py-1 px-2 text-left">Rasio</th>
+                {ratioReport.yearlyRatios.map((r) => (
+                  <th key={r.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                    Thn {r.yearIndex}
+                  </th>
+                ))}
+                <th className="py-1 px-1.5 text-right font-mono">Rata-rata</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              <tr>
+                <td className="py-1 px-2 font-medium">EBITDA Margin</td>
+                {ratioReport.yearlyRatios.map((r) => (
+                  <td key={r.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                    {fmtRatio(r.ebitdaMarginPct)}
+                  </td>
+                ))}
+                <td className="py-1 px-1.5 text-right font-mono font-semibold">
+                  {fmtRatio(ratioReport.summary.avgEbitdaMarginPct)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1 px-2 font-medium">Net Profit Margin</td>
+                {ratioReport.yearlyRatios.map((r) => (
+                  <td key={r.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                    {fmtRatio(r.netMarginPct)}
+                  </td>
+                ))}
+                <td className="py-1 px-1.5 text-right font-mono font-semibold">
+                  {fmtRatio(ratioReport.summary.avgNetMarginPct)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1 px-2 font-medium">Rasio Biaya Ops (BOPO)</td>
+                {ratioReport.yearlyRatios.map((r) => (
+                  <td key={r.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                    {fmtRatio(r.operatingRatioPct)}
+                  </td>
+                ))}
+                <td className="py-1 px-1.5 text-right font-mono font-semibold">
+                  {fmtRatio(ratioReport.summary.avgOperatingRatioPct)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1 px-2 font-medium">ROA / ROIC</td>
+                {ratioReport.yearlyRatios.map((r) => (
+                  <td key={r.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                    {fmtRatio(r.roicPct)}
+                  </td>
+                ))}
+                <td className="py-1 px-1.5 text-right font-mono font-semibold">
+                  {fmtRatio(ratioReport.summary.avgRoicPct)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1 px-2 font-medium">Konversi Kas (OCF/EBITDA)</td>
+                {ratioReport.yearlyRatios.map((r) => (
+                  <td key={r.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
+                    {fmtRatio(r.cashConversionPct)}
+                  </td>
+                ))}
+                <td className="py-1 px-1.5 text-right font-mono font-semibold">
+                  {fmtRatio(ratioReport.summary.avgCashConversionPct)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* Tabel Arus Kas */}
       <table className="w-full border-collapse text-[10px]">
         <thead>
@@ -174,7 +262,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2 font-medium">Total Pendapatan</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.totalRevenue)}
+                {fmtMoney(cf.totalRevenue)}
               </td>
             ))}
           </tr>
@@ -185,7 +273,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
               </td>
               {result.cashFlows.map((cf) => (
                 <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                  {formatRupiah(cf.revenueSharing)}
+                  {fmtMoney(cf.revenueSharing)}
                 </td>
               ))}
             </tr>
@@ -194,7 +282,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2 font-medium">Total Biaya Operasional</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.totalOpex)}
+                {fmtMoney(cf.totalOpex)}
               </td>
             ))}
           </tr>
@@ -202,7 +290,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2">EBITDA</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.ebitda)}
+                {fmtMoney(cf.ebitda)}
               </td>
             ))}
           </tr>
@@ -210,7 +298,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2">Penyusutan</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.depreciation)}
+                {fmtMoney(cf.depreciation)}
               </td>
             ))}
           </tr>
@@ -218,7 +306,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2">Pajak</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.tax)}
+                {fmtMoney(cf.tax)}
               </td>
             ))}
           </tr>
@@ -226,7 +314,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2">Investasi</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.investmentOutflow)}
+                {fmtMoney(cf.investmentOutflow)}
               </td>
             ))}
           </tr>
@@ -234,7 +322,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2">Arus Kas Bersih</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.netCashFlow)}
+                {fmtMoney(cf.netCashFlow)}
               </td>
             ))}
           </tr>
@@ -242,7 +330,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2">Arus Kas Kumulatif</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.cumulativeCashFlow)}
+                {fmtMoney(cf.cumulativeCashFlow)}
               </td>
             ))}
           </tr>
@@ -250,7 +338,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2">PV Arus Kas</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.pvCashFlow)}
+                {fmtMoney(cf.pvCashFlow)}
               </td>
             ))}
           </tr>
@@ -258,7 +346,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
             <td className="py-1 px-2">PV Kumulatif</td>
             {result.cashFlows.map((cf) => (
               <td key={cf.yearIndex} className="py-1 px-1.5 text-right font-mono tabular-nums">
-                {formatRupiah(cf.cumulativePv)}
+                {fmtMoney(cf.cumulativePv)}
               </td>
             ))}
           </tr>

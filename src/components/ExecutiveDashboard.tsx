@@ -22,11 +22,8 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
-  FileSpreadsheet,
-  FileText,
   Pencil,
   Presentation,
-  Sparkles,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
@@ -38,6 +35,7 @@ import {
   normalizeCurrencyCode,
 } from '../utils/currencies';
 import { exportInfographicToPdf, exportToExcel, exportToPdf } from '../utils/exportUtils';
+import { ExportReportMenu } from '../components/ExportReportMenu';
 import {
   formatDisplayCurrency,
   formatIndex,
@@ -156,7 +154,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   const handleDownloadExcel = async () => {
     try {
       await exportToExcel(state, result);
-      setExportNotice('Kertas kerja Excel (6 sheet) diunduh.');
+      setExportNotice('Kertas kerja Excel (7 sheet) diunduh.');
     } catch {
       setExportNotice('Gagal membuat file Excel. Silakan coba lagi.');
     }
@@ -188,9 +186,9 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5" data-testid="executive-dashboard">
       {/* Band 1: Executive Verdict Hero Banner */}
-      <section className="ios-surface overflow-hidden transition-colors">
+      <section className="ios-surface relative z-30 transition-colors">
         <div
-          className={`relative px-5 py-5 sm:px-7 sm:py-6 text-white overflow-hidden ${
+          className={`relative rounded-[22px] px-5 py-5 sm:px-7 sm:py-6 text-white ${
             result.overallFeasible
               ? 'bg-gradient-to-br from-[#0B7268] via-[#059669] to-[#0284C7]'
               : 'bg-gradient-to-br from-[#BE123C] via-[#E11D48] to-[#EA580C]'
@@ -198,12 +196,11 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         >
           <div
             aria-hidden="true"
-            className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-white/10 pointer-events-none"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute right-36 -bottom-16 w-36 h-36 rounded-full bg-white/10 pointer-events-none"
-          />
+            className="absolute inset-0 overflow-hidden rounded-[22px] pointer-events-none"
+          >
+            <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-white/10" />
+            <div className="absolute right-36 -bottom-16 w-36 h-36 rounded-full bg-white/10" />
+          </div>
 
           <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="min-w-0 max-w-3xl space-y-1.5">
@@ -234,7 +231,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 </span>
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance] truncate">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance] break-words">
                 {state.general.projectName.trim() || 'Proyek Investasi Tanpa Nama'}
               </h1>
 
@@ -243,13 +240,13 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
               {onChangeDisplayCurrency && (
                 <select
                   aria-label="Mata uang ringkasan"
                   value={displayCurrency}
                   onChange={(e) => onChangeDisplayCurrency(e.target.value as CurrencyCode)}
-                  className="px-3 py-2 min-h-[40px] rounded-[12px] bg-black/25 backdrop-blur-md text-white text-xs sm:text-sm font-bold border border-white/15 focus:outline-none focus:ring-2 focus:ring-white/40 cursor-pointer"
+                  className="w-full sm:w-auto px-3 py-2 min-h-[40px] rounded-[12px] bg-black/25 backdrop-blur-md text-white text-xs sm:text-sm font-bold border border-white/15 focus:outline-none focus:ring-2 focus:ring-white/40 cursor-pointer"
                 >
                   {SUPPORTED_CURRENCIES.map((code) => (
                     <option
@@ -266,40 +263,22 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 <button
                   type="button"
                   onClick={onOpenPitchView}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#1C1C1E]/80 backdrop-blur-md text-white text-xs sm:text-sm font-semibold hover:bg-black/85 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  className="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#1C1C1E]/80 backdrop-blur-md text-white text-xs sm:text-sm font-semibold hover:bg-black/85 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Presentation className="w-4 h-4 text-[#64D2FF]" aria-hidden="true" />
                   <span>Presentasi</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handleDownloadExcel}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white text-[#1C1C1E] text-xs sm:text-sm font-semibold hover:bg-white/95 shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-[#15803D]" aria-hidden="true" />
-                <span>Unduh Excel</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadInfographicPdf}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#FFFBEB] text-[#92400E] text-xs sm:text-sm font-semibold hover:bg-[#FEF3C7] shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4 text-[#D97706]" aria-hidden="true" />
-                <span>Infografis PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white/95 text-[#1C1C1E] text-xs sm:text-sm font-semibold hover:bg-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FileText className="w-4 h-4 text-[#C81E1E]" aria-hidden="true" />
-                <span>Laporan PDF</span>
-              </button>
+              <ExportReportMenu
+                onDownloadExcel={handleDownloadExcel}
+                onDownloadInfographicPdf={handleDownloadInfographicPdf}
+                onDownloadPdf={handleDownloadPdf}
+                variant="hero"
+              />
               <button
                 type="button"
                 onClick={() => onNavigateStep(1)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-black/25 backdrop-blur-md text-white text-xs sm:text-sm font-semibold hover:bg-black/35 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-black/25 backdrop-blur-md text-white text-xs sm:text-sm font-semibold hover:bg-black/35 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Edit Input</span>

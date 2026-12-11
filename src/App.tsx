@@ -842,6 +842,12 @@ export default function App() {
             }
             chartBuilderOpenSignal={chartBuilderSignal}
             onOpenPitchView={() => setIsPitchViewOpen(true)}
+            onChangeDisplayCurrency={(displayCurrency) =>
+              setState((prev) => ({
+                ...prev,
+                general: { ...prev.general, displayCurrency },
+              }))
+            }
           />
         )}
 

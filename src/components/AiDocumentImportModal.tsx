@@ -112,12 +112,28 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
         body: JSON.stringify(requestBody),
       });
 
-      const data = (await res.json()) as AiExtractionResult & { error?: string };
-      if (!res.ok) {
+      const rawText = await res.text();
+      let data: Partial<AiExtractionResult> & { error?: string } = {};
+      try {
+        data = rawText
+          ? (JSON.parse(rawText) as Partial<AiExtractionResult> & { error?: string })
+          : {};
+      } catch {
+        if (res.status === 502 || res.status === 503 || res.status === 504) {
+          throw new Error(
+            'Server AI sedang sibuk atau waktu tunggu habis. Silakan coba beberapa detik lagi.',
+          );
+        }
+        throw new Error(
+          'Layanan backend Impor AI belum merespons JSON. Muat ulang halaman lalu coba kembali.',
+        );
+      }
+
+      if (!res.ok || !data.projectState) {
         throw new Error(data.error || 'Gagal menganalisis dokumen dengan AI.');
       }
 
-      setExtraction(data);
+      setExtraction(data as AiExtractionResult);
     } catch (err) {
       setErrorMsg(
         err instanceof Error

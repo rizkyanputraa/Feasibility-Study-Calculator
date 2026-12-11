@@ -17,24 +17,6 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  @media (min-width: 768px) {
-    html {
-      font-size: 17px;
-    }
-  }
-
-  @media (min-width: 1024px) {
-    html {
-      font-size: 18px;
-    }
-  }
-
-  @media (min-width: 1440px) {
-    html {
-      font-size: 19px;
-    }
-  }
-
   h1, h2 {
     font-family: var(--font-display);
     letter-spacing: -0.02em;

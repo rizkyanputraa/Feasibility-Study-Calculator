@@ -1,18 +1,55 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { FeasibilityResult, OperatingLineItem, ProjectState } from '../types/feasibility';
-import { calculateScenarioComparison, computeItemDepreciation } from './feasibilityEngine';
+import type {
+  CurrencyCode,
+  FeasibilityResult,
+  GeneralParams,
+  OperatingLineItem,
+  ProjectState,
+} from '../types/feasibility';
+import {
+  calculateScenarioComparison,
+  computeItemDepreciation,
+  getCurrencyMultiplier,
+} from './feasibilityEngine';
 import { buildFeasibilityExcelWorkbook } from './excelWorkbookBuilder';
 import { buildInfographicPdfDocument } from './infographicPdfBuilder';
 import {
   drawPdfCorporateLogoBar,
   ensurePdfCorporateLogosLoaded,
 } from './pdfCorporateLogos';
-import { formatIndex, formatPercent, formatRupiah } from './formatters';
+import {
+  CURRENCY_META,
+  normalizeCurrencyCode,
+  resolveCurrencyRateToIdr,
+} from './currencies';
+import { computeAnnualFinancialRatios } from './financialRatios';
+import {
+  formatDisplayCurrency,
+  formatIndex,
+  formatPercent,
+} from './formatters';
+
+function toCsvMoneyNumber(
+  amountInIdr: number,
+  displayCurrency: CurrencyCode,
+  general: GeneralParams,
+): number {
+  if (!Number.isFinite(amountInIdr)) return 0;
+  const code = normalizeCurrencyCode(displayCurrency);
+  const rateToIdr = resolveCurrencyRateToIdr(code, general);
+  const converted = amountInIdr / rateToIdr;
+  if (code === 'IDR' || code === 'JPY') {
+    return Math.round(converted);
+  }
+  return Number(converted.toFixed(2));
+}
 
 function buildTableRows(state: ProjectState, result: FeasibilityResult): Record<string, string | number>[] {
   const revenueNames = state.revenues.map((r) => r.name || 'Pendapatan');
   const opexNames = state.opex.map((o) => o.name || 'Biaya Operasional');
+  const displayCurrency = normalizeCurrencyCode(state.general.displayCurrency);
+  const toMoney = (amt: number) => toCsvMoneyNumber(amt, displayCurrency, state.general);
 
   return result.cashFlows.map((cf) => {
     const row: Record<string, string | number> = {
@@ -21,32 +58,32 @@ function buildTableRows(state: ProjectState, result: FeasibilityResult): Record<
     };
 
     cf.revenuesBySource.forEach((rev, idx) => {
-      row[`Pendapatan - ${revenueNames[idx] ?? rev.name}`] = Math.round(rev.amount);
+      row[`Pendapatan - ${revenueNames[idx] ?? rev.name}`] = toMoney(rev.amount);
     });
-    row['Total Pendapatan'] = Math.round(cf.totalRevenue);
+    row['Total Pendapatan'] = toMoney(cf.totalRevenue);
 
     cf.opexByItem.forEach((cost, idx) => {
-      row[`Biaya - ${opexNames[idx] ?? cost.name}`] = Math.round(cost.amount);
+      row[`Biaya - ${opexNames[idx] ?? cost.name}`] = toMoney(cost.amount);
     });
     if (state.general.enableRevenueSharing) {
       row[`Biaya - Revenue Sharing (${formatPercent(state.general.revenueSharingRate ?? 0, 1)})`] =
-        Math.round(cf.revenueSharing);
+        toMoney(cf.revenueSharing);
     }
-    row['Total Biaya Operasional'] = Math.round(cf.totalOpex);
-    row['EBITDA'] = Math.round(cf.ebitda);
-    row['Penyusutan'] = Math.round(cf.depreciation);
-    row['Laba Kena Pajak'] = Math.round(cf.taxableIncome);
-    row['Pajak'] = Math.round(cf.tax);
-    row['Laba Bersih'] = Math.round(cf.netIncome);
-    row['Investasi'] = Math.round(cf.investmentOutflow);
-    row['Nilai Sisa & Pengembalian Modal Kerja'] = Math.round(
+    row['Total Biaya Operasional'] = toMoney(cf.totalOpex);
+    row['EBITDA'] = toMoney(cf.ebitda);
+    row['Penyusutan'] = toMoney(cf.depreciation);
+    row['Laba Kena Pajak'] = toMoney(cf.taxableIncome);
+    row['Pajak'] = toMoney(cf.tax);
+    row['Laba Bersih'] = toMoney(cf.netIncome);
+    row['Investasi'] = toMoney(cf.investmentOutflow);
+    row['Nilai Sisa & Pengembalian Modal Kerja'] = toMoney(
       cf.salvageInflow + cf.workingCapitalReturnInflow,
     );
-    row['Arus Kas Bersih'] = Math.round(cf.netCashFlow);
-    row['Arus Kas Kumulatif'] = Math.round(cf.cumulativeCashFlow);
+    row['Arus Kas Bersih'] = toMoney(cf.netCashFlow);
+    row['Arus Kas Kumulatif'] = toMoney(cf.cumulativeCashFlow);
     row['Faktor Diskonto'] = Number(cf.discountFactor.toFixed(4));
-    row['PV Arus Kas'] = Math.round(cf.pvCashFlow);
-    row['PV Kumulatif'] = Math.round(cf.cumulativePv);
+    row['PV Arus Kas'] = toMoney(cf.pvCashFlow);
+    row['PV Kumulatif'] = toMoney(cf.cumulativePv);
 
     return row;
   });
@@ -64,6 +101,13 @@ export function exportToCsv(state: ProjectState, result: FeasibilityResult): voi
   const rows = buildTableRows(state, result);
   if (rows.length === 0) return;
 
+  const displayCurrency = normalizeCurrencyCode(state.general.displayCurrency);
+  const rateToIdr = resolveCurrencyRateToIdr(displayCurrency, state.general);
+  const currencyDesc =
+    displayCurrency === 'IDR'
+      ? CURRENCY_META.IDR.shortLabel
+      : `${CURRENCY_META[displayCurrency].code} (1 ${displayCurrency} = Rp ${rateToIdr.toLocaleString('id-ID')})`;
+
   const headers = Object.keys(rows[0]);
   const escapeCsv = (val: string | number): string => {
     const str = String(val);
@@ -75,8 +119,9 @@ export function exportToCsv(state: ProjectState, result: FeasibilityResult): voi
 
   const summaryLines = [
     ['Laporan Studi Kelayakan Bisnis', state.general.projectName],
+    ['Mata Uang Tampilan', currencyDesc],
     ['Status Kelayakan', result.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'],
-    ['NPV', formatRupiah(result.npv)],
+    ['NPV', formatDisplayCurrency(result.npv, displayCurrency, state.general)],
     ['IRR', result.irr.value !== null ? formatPercent(result.irr.value) : 'Tidak ditemukan'],
     ['Discount Rate / WACC', formatPercent(state.general.discountRate)],
     ['Profitability Index (PI)', formatIndex(result.pi)],
@@ -125,8 +170,63 @@ function getLastAutoTableFinalY(doc: jsPDF, fallback: number): number {
     : fallback;
 }
 
-function formatPdfRupiah(value: number, options?: { compact?: boolean }): string {
-  return formatRupiah(value, options).replace(/ /g, '\u00A0');
+function formatPdfMoney(
+  amountInIdr: number,
+  general: GeneralParams,
+  options?: { compact?: boolean },
+): string {
+  const code = normalizeCurrencyCode(general.displayCurrency);
+  if (!Number.isFinite(amountInIdr)) {
+    return code === 'IDR' ? 'Rp\u00A00' : `${code}\u00A00`;
+  }
+  const sign = amountInIdr < 0 ? '-' : '';
+
+  if (code === 'IDR') {
+    const abs = Math.abs(amountInIdr);
+    if (options?.compact) {
+      if (abs >= 1_000_000_000_000) {
+        return `${sign}Rp\u00A0${(abs / 1_000_000_000_000).toLocaleString('id-ID', { maximumFractionDigits: 2 })}\u00A0T`;
+      }
+      if (abs >= 1_000_000_000) {
+        return `${sign}Rp\u00A0${(abs / 1_000_000_000).toLocaleString('id-ID', { maximumFractionDigits: 2 })}\u00A0M`;
+      }
+      if (abs >= 1_000_000) {
+        return `${sign}Rp\u00A0${(abs / 1_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })}\u00A0Jt`;
+      }
+      if (abs >= 1_000) {
+        return `${sign}Rp\u00A0${(abs / 1_000).toLocaleString('id-ID', { maximumFractionDigits: 0 })}\u00A0Rb`;
+      }
+    }
+    const formatted = Math.round(abs).toLocaleString('id-ID', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    });
+    return `${sign}Rp\u00A0${formatted}`;
+  }
+
+  const rateToIdr = resolveCurrencyRateToIdr(code, general);
+  const converted = amountInIdr / rateToIdr;
+  const abs = Math.abs(converted);
+
+  if (options?.compact) {
+    if (abs >= 1_000_000_000) {
+      return `${sign}${code}\u00A0${(abs / 1_000_000_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}B`;
+    }
+    if (abs >= 1_000_000) {
+      return `${sign}${code}\u00A0${(abs / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`;
+    }
+    if (abs >= 1_000) {
+      return `${sign}${code}\u00A0${(abs / 1_000).toLocaleString('en-US', { maximumFractionDigits: 1 })}K`;
+    }
+  }
+
+  const hasFraction = Math.abs(abs - Math.round(abs)) > 1e-4;
+  const useDecimals = code !== 'JPY' && hasFraction;
+  const formatted = abs.toLocaleString('en-US', {
+    minimumFractionDigits: useDecimals ? 2 : 0,
+    maximumFractionDigits: useDecimals ? 2 : 0,
+  });
+  return `${sign}${code}\u00A0${formatted}`;
 }
 
 interface AxisScale {
@@ -229,6 +329,7 @@ function drawLegendItems(
 
 function drawRevenueVsCostChart(
   doc: jsPDF,
+  general: GeneralParams,
   result: FeasibilityResult,
   x: number,
   y: number,
@@ -280,7 +381,7 @@ function drawRevenueVsCostChart(
     }
     doc.line(plotX, ty, plotX + plotW, ty);
     doc.setTextColor(100, 116, 139);
-    doc.text(formatPdfRupiah(tick, { compact: true }), plotX - 1.8, ty + 1, { align: 'right' });
+    doc.text(formatPdfMoney(tick, general, { compact: true }), plotX - 1.8, ty + 1, { align: 'right' });
   }
 
   const zeroY = valueToY(0);
@@ -320,6 +421,7 @@ function drawRevenueVsCostChart(
 
 function drawCumulativeCashFlowChart(
   doc: jsPDF,
+  general: GeneralParams,
   result: FeasibilityResult,
   duration: number,
   x: number,
@@ -373,7 +475,7 @@ function drawCumulativeCashFlowChart(
     }
     doc.line(plotX, ty, plotX + plotW, ty);
     doc.setTextColor(100, 116, 139);
-    doc.text(formatPdfRupiah(tick, { compact: true }), plotX - 1.8, ty + 1, { align: 'right' });
+    doc.text(formatPdfMoney(tick, general, { compact: true }), plotX - 1.8, ty + 1, { align: 'right' });
   }
 
   // Payback vertical dashed line & badge
@@ -449,6 +551,7 @@ function drawCumulativeCashFlowChart(
 
 function drawScenarioNpvChart(
   doc: jsPDF,
+  general: GeneralParams,
   scenarios: ReturnType<typeof calculateScenarioComparison>,
   x: number,
   y: number,
@@ -490,7 +593,7 @@ function drawScenarioNpvChart(
     }
     doc.line(plotX, ty, plotX + plotW, ty);
     doc.setTextColor(100, 116, 139);
-    doc.text(formatPdfRupiah(tick, { compact: true }), plotX - 1.8, ty + 1, { align: 'right' });
+    doc.text(formatPdfMoney(tick, general, { compact: true }), plotX - 1.8, ty + 1, { align: 'right' });
   }
 
   const zeroY = valueToY(0);
@@ -516,7 +619,7 @@ function drawScenarioNpvChart(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.8);
     doc.setTextColor(15, 23, 42);
-    const valLabel = formatPdfRupiah(sRes.npv, { compact: true });
+    const valLabel = formatPdfMoney(sRes.npv, general, { compact: true });
     const labelY = sRes.npv >= 0 ? rectTop - 1.6 : rectTop + rectH + 3.2;
     doc.text(valLabel, centerX, labelY, { align: 'center' });
 
@@ -572,7 +675,7 @@ function drawFinancialSummaryCard(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(formatPdfRupiah(item.value), x + w - 4.5, rowY, { align: 'right' });
+    doc.text(formatPdfMoney(item.value, state.general), x + w - 4.5, rowY, { align: 'right' });
 
     const trackY = rowY + 1.6;
     const trackW = w - 9;
@@ -647,9 +750,19 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   const title = state.general.projectName.trim() || 'Proyek Tanpa Nama';
   doc.text(title, marginX + 5, 31.2);
 
+  const g = state.general;
+  const displayCurrency = normalizeCurrencyCode(g.displayCurrency);
+  const rateToIdr = resolveCurrencyRateToIdr(displayCurrency, g);
+  const zeroPdfMoney = formatPdfMoney(0, g);
+  const fmtMoney = (amt: number, options?: { compact?: boolean }) => formatPdfMoney(amt, g, options);
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
-  const metaLine = `Periode ${state.general.baseYear}-${state.general.baseYear + state.general.duration} (${state.general.duration} tahun) | WACC ${formatPercent(state.general.discountRate, 1)} | Pajak ${formatPercent(state.general.taxRate, 1)}`;
+  const currencyMeta =
+    displayCurrency === 'IDR'
+      ? `Mata Uang: ${CURRENCY_META.IDR.code}`
+      : `Mata Uang: ${CURRENCY_META[displayCurrency].code} (1 ${displayCurrency} = Rp ${rateToIdr.toLocaleString('id-ID')})`;
+  const metaLine = `Periode ${g.baseYear}-${g.baseYear + g.duration} (${g.duration} tahun) | WACC ${formatPercent(g.discountRate, 1)} | Pajak ${formatPercent(g.taxRate, 1)} | ${currencyMeta}`;
   doc.text(metaLine, marginX + 5, 36.4);
 
   doc.setFont('helvetica', 'bold');
@@ -669,8 +782,8 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     head: [['Net Present Value (NPV)', 'Internal Rate of Return (IRR)', 'Payback Period', 'Profitability Index (PI)']],
     body: [
       [
-        `${formatPdfRupiah(result.npv)}\n(${result.isNpvFeasible ? 'LAYAK' : 'TIDAK LAYAK'})`,
-        `${result.irr.value !== null ? formatPercent(result.irr.value) : 'Tidak ditemukan'}\n(WACC ${formatPercent(state.general.discountRate, 1)} - ${result.isIrrFeasible ? 'LAYAK' : 'TIDAK LAYAK'})`,
+        `${fmtMoney(result.npv)}\n(${result.isNpvFeasible ? 'LAYAK' : 'TIDAK LAYAK'})`,
+        `${result.irr.value !== null ? formatPercent(result.irr.value) : 'Tidak ditemukan'}\n(WACC ${formatPercent(g.discountRate, 1)} - ${result.isIrrFeasible ? 'LAYAK' : 'TIDAK LAYAK'})`,
         `${result.simplePayback.formatted}\n(Terdiskonto: ${result.discountedPayback.formatted})`,
         `${formatIndex(result.pi)}\n(${result.isPiFeasible ? 'LAYAK' : 'TIDAK LAYAK'})`,
       ],
@@ -729,7 +842,7 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     body: scenarios.map(({ config, result: sRes }) => [
       config.label,
       `${config.revenueDeltaPct >= 0 ? `+${config.revenueDeltaPct}%` : `${config.revenueDeltaPct}%`} / ${config.opexDeltaPct >= 0 ? `+${config.opexDeltaPct}%` : `${config.opexDeltaPct}%`}`,
-      formatPdfRupiah(sRes.npv),
+      fmtMoney(sRes.npv),
       sRes.irr.value !== null ? formatPercent(sRes.irr.value) : '-',
       sRes.simplePayback.formatted,
       sRes.discountedPayback.formatted,
@@ -829,9 +942,10 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   addSectionHeader(doc, 'Visualisasi Grafik Keuangan & Kelayakan', marginX, contentWidth, 14);
 
   const topChartW = (contentWidth - 6) / 2;
-  drawRevenueVsCostChart(doc, result, marginX, 20, topChartW, 86);
+  drawRevenueVsCostChart(doc, g, result, marginX, 20, topChartW, 86);
   drawCumulativeCashFlowChart(
     doc,
+    g,
     result,
     state.general.duration,
     marginX + topChartW + 6,
@@ -842,7 +956,7 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
 
   const bottomLeftW = 148;
   const bottomRightW = contentWidth - bottomLeftW - 6;
-  drawScenarioNpvChart(doc, scenarios, marginX, 112, bottomLeftW, 76);
+  drawScenarioNpvChart(doc, g, scenarios, marginX, 112, bottomLeftW, 76);
   drawFinancialSummaryCard(doc, state, result, marginX + bottomLeftW + 6, 112, bottomRightW, 76);
 
   // ==========================================
@@ -881,18 +995,18 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     return [
       item.name.trim() || `Sumber Pendapatan #${idx + 1}`,
       formatEscalationSummary(item),
-      formatPdfRupiah(y1),
-      formatPdfRupiah(yN),
-      formatPdfRupiah(itemTotal),
+      fmtMoney(y1),
+      fmtMoney(yN),
+      fmtMoney(itemTotal),
       formatPercent(sharePct, 1),
     ];
   });
   revDetailRows.push([
     'Total Pendapatan',
     '',
-    formatPdfRupiah(firstOpFlow?.totalRevenue ?? 0),
-    formatPdfRupiah(lastOpFlow?.totalRevenue ?? 0),
-    formatPdfRupiah(result.totalRevenueNominal),
+    fmtMoney(firstOpFlow?.totalRevenue ?? 0),
+    fmtMoney(lastOpFlow?.totalRevenue ?? 0),
+    fmtMoney(result.totalRevenueNominal),
     revTotalNominal > 0 ? '100,0%' : '0,0%',
   ]);
 
@@ -937,7 +1051,11 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   doc.text(`2. Rincian Biaya Investasi (CapEx) & Modal Kerja (${invCountLabel})`, marginX, detailY);
 
   const invSchedules = state.investments.map((item) =>
-    computeItemDepreciation(item, state.general.duration),
+    computeItemDepreciation(
+      item,
+      state.general.duration,
+      getCurrencyMultiplier(normalizeCurrencyCode(item.currency), state.general),
+    ),
   );
   const invTotalWithWc = Math.max(0, result.totalInvestmentNominal);
   let totalDepAnnualRef = 0;
@@ -959,7 +1077,7 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
         .filter((entry) => entry.amt > 0);
       if (nonZeroStages.length > 0 && nonZeroStages.length <= 4) {
         const stageLines = nonZeroStages.map(
-          (entry) => `Thn ${entry.yIdx}: ${formatPdfRupiah(entry.amt)}`,
+          (entry) => `Thn ${entry.yIdx}: ${fmtMoney(entry.amt)}`,
         );
         schemeDesc = `Bertahap · ${lifeDesc}\n${stageLines.join('\n')}`;
       } else {
@@ -971,9 +1089,9 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     return [
       item.name.trim() || `Item Investasi #${idx + 1}`,
       schemeDesc,
-      formatPdfRupiah(totalItemOutflow),
-      item.isDepreciable ? formatPdfRupiah(annualDep) : 'Rp\u00A00',
-      formatPdfRupiah(sched.totalSalvageAtEnd),
+      fmtMoney(totalItemOutflow),
+      item.isDepreciable ? fmtMoney(annualDep) : zeroPdfMoney,
+      fmtMoney(sched.totalSalvageAtEnd),
       formatPercent(sharePct, 1),
     ];
   });
@@ -984,11 +1102,11 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     invDetailRows.push([
       'Modal Kerja Awal',
       state.general.returnWorkingCapital ? 'Thn 0 · Kembali akhir proyek' : 'Thn 0 · Tidak dikembalikan',
-      formatPdfRupiah(state.general.initialWorkingCapital),
-      'Rp\u00A00',
+      fmtMoney(state.general.initialWorkingCapital),
+      zeroPdfMoney,
       state.general.returnWorkingCapital
-        ? formatPdfRupiah(state.general.initialWorkingCapital)
-        : 'Rp\u00A00',
+        ? fmtMoney(state.general.initialWorkingCapital)
+        : zeroPdfMoney,
       formatPercent(wcShare, 1),
     ]);
   }
@@ -996,9 +1114,9 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   invDetailRows.push([
     'Total Investasi & Modal Kerja',
     '',
-    formatPdfRupiah(result.totalInvestmentNominal),
-    formatPdfRupiah(totalDepAnnualRef),
-    formatPdfRupiah(
+    fmtMoney(result.totalInvestmentNominal),
+    fmtMoney(totalDepAnnualRef),
+    fmtMoney(
       totalSalvage + (state.general.returnWorkingCapital ? state.general.initialWorkingCapital : 0),
     ),
     invTotalWithWc > 0 ? '100,0%' : '0,0%',
@@ -1059,9 +1177,9 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     return [
       item.name.trim() || `Biaya Operasional #${idx + 1}`,
       formatEscalationSummary(item),
-      formatPdfRupiah(y1),
-      formatPdfRupiah(yN),
-      formatPdfRupiah(itemTotal),
+      fmtMoney(y1),
+      fmtMoney(yN),
+      fmtMoney(itemTotal),
       formatPercent(sharePct, 1),
     ];
   });
@@ -1072,18 +1190,18 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     opexDetailRows.push([
       `Revenue Sharing (${formatPercent(revSharingRate, 1)} Pend. Kotor)`,
       'Persentase pend. kotor',
-      formatPdfRupiah(y1Rs),
-      formatPdfRupiah(yNRs),
-      formatPdfRupiah(result.totalRevenueSharingNominal),
+      fmtMoney(y1Rs),
+      fmtMoney(yNRs),
+      fmtMoney(result.totalRevenueSharingNominal),
       formatPercent(rsShare, 1),
     ]);
   }
   opexDetailRows.push([
     'Total Biaya Operasional',
     '',
-    formatPdfRupiah(firstOpFlow?.totalOpex ?? 0),
-    formatPdfRupiah(lastOpFlow?.totalOpex ?? 0),
-    formatPdfRupiah(result.totalOpexNominal),
+    fmtMoney(firstOpFlow?.totalOpex ?? 0),
+    fmtMoney(lastOpFlow?.totalOpex ?? 0),
+    fmtMoney(result.totalOpexNominal),
     opexTotalNominal > 0 ? '100,0%' : '0,0%',
   ]);
 
@@ -1115,40 +1233,182 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   });
 
   // ==========================================
-  // HALAMAN 4+: TABEL PROYEKSI ARUS KAS LENGKAP PER ITEM (TANPA POTONG ANGKA)
+  // HALAMAN RASIO KEUANGAN TAHUNAN
+  // ==========================================
+  const ratiosReport = computeAnnualFinancialRatios(state, result);
+  if (ratiosReport.yearlyRatios.length > 0) {
+    const ratioMetrics: {
+      label: string;
+      getVal: (r: (typeof ratiosReport.yearlyRatios)[number]) => number | null;
+      avg: number | null;
+      highlight?: boolean;
+    }[] = [
+      { label: 'EBITDA Margin (%)', getVal: (r) => r.ebitdaMarginPct, avg: ratiosReport.summary.avgEbitdaMarginPct, highlight: true },
+      { label: 'EBIT Margin (%)', getVal: (r) => r.ebitMarginPct, avg: ratiosReport.summary.avgEbitMarginPct },
+      { label: 'Net Profit Margin (%)', getVal: (r) => r.netMarginPct, avg: ratiosReport.summary.avgNetMarginPct, highlight: true },
+      { label: 'Rasio Biaya Ops / BOPO (%)', getVal: (r) => r.operatingRatioPct, avg: ratiosReport.summary.avgOperatingRatioPct },
+      { label: 'Return on Assets / ROA (%)', getVal: (r) => r.roaPct, avg: ratiosReport.summary.avgRoaPct },
+      { label: 'ROIC (%)', getVal: (r) => r.roicPct, avg: ratiosReport.summary.avgRoicPct, highlight: true },
+      { label: 'Return atas CapEx (%)', getVal: (r) => r.capexReturnPct, avg: ratiosReport.summary.avgCapexReturnPct },
+      { label: 'Konversi Kas (OCF / EBITDA)', getVal: (r) => r.cashConversionPct, avg: ratiosReport.summary.avgCashConversionPct },
+    ];
+
+    const fmtRatioCell = (v: number | null) => (v === null || !Number.isFinite(v) ? '-' : formatPercent(v, 1));
+    const ratioLabelW = 62;
+    const ratioAvgW = 28;
+    const ratioYearsAvail = contentWidth - ratioLabelW - ratioAvgW;
+    const ratioYearsPerChunk = Math.max(1, Math.min(10, Math.floor(ratioYearsAvail / 20)));
+
+    for (let startIdx = 0; startIdx < ratiosReport.yearlyRatios.length; startIdx += ratioYearsPerChunk) {
+      const endIdx = Math.min(ratiosReport.yearlyRatios.length, startIdx + ratioYearsPerChunk);
+      const chunkRatios = ratiosReport.yearlyRatios.slice(startIdx, endIdx);
+
+      doc.addPage();
+      let ratioY = addSectionHeader(
+        doc,
+        ratiosReport.yearlyRatios.length > ratioYearsPerChunk
+          ? `Rasio Keuangan Tahunan (Tahun ${chunkRatios[0].yearIndex} - ${chunkRatios[chunkRatios.length - 1].yearIndex})`
+          : 'Rasio Keuangan Tahunan (Profitabilitas, Efisiensi & Pengembalian Modal)',
+        marginX,
+        contentWidth,
+        14,
+      );
+
+      if (startIdx === 0) {
+        const bestYrText = ratiosReport.summary.bestMarginYear
+          ? `Thn ${ratiosReport.summary.bestMarginYear.yearIndex} (${fmtRatioCell(ratiosReport.summary.bestMarginYear.netMarginPct)})`
+          : '-';
+        const trendDelta = ratiosReport.summary.marginTrendDeltaPct;
+        const trendText =
+          trendDelta !== null
+            ? `${trendDelta >= 0 ? '+' : ''}${formatPercent(trendDelta, 1)} poin`
+            : '-';
+
+        autoTable(doc, {
+          startY: ratioY,
+          margin: { left: marginX, right: marginX },
+          head: [[
+            'Rata-rata Margin EBITDA',
+            'Rata-rata Net Margin',
+            'Rata-rata BOPO & ROIC',
+            'Tahun Margin Terbaik & Tren',
+          ]],
+          body: [[
+            fmtRatioCell(ratiosReport.summary.avgEbitdaMarginPct),
+            fmtRatioCell(ratiosReport.summary.avgNetMarginPct),
+            `BOPO: ${fmtRatioCell(ratiosReport.summary.avgOperatingRatioPct)}  |  ROIC: ${fmtRatioCell(ratiosReport.summary.avgRoicPct)}`,
+            `${bestYrText}  |  Tren: ${trendText}`,
+          ]],
+          theme: 'grid',
+          headStyles: { fillColor: [14, 116, 144], textColor: [255, 255, 255], fontSize: 7.8, cellPadding: 2 },
+          bodyStyles: { fontSize: 8.2, fontStyle: 'bold', textColor: [15, 23, 42], cellPadding: 2.4 },
+          columnStyles: {
+            0: { cellWidth: contentWidth * 0.22 },
+            1: { cellWidth: contentWidth * 0.22 },
+            2: { cellWidth: contentWidth * 0.28 },
+            3: { cellWidth: contentWidth * 0.28 },
+          },
+        });
+        ratioY = getLastAutoTableFinalY(doc, ratioY + 18) + 5;
+      }
+
+      const ratioColW = ratioYearsAvail / chunkRatios.length;
+      const ratioColStyles: Record<number, { halign?: 'left' | 'right'; fontStyle?: 'bold' | 'normal'; cellWidth?: number }> = {
+        0: { halign: 'left', fontStyle: 'bold', cellWidth: ratioLabelW },
+      };
+      for (let c = 1; c <= chunkRatios.length; c++) {
+        ratioColStyles[c] = { halign: 'right', cellWidth: ratioColW };
+      }
+      ratioColStyles[chunkRatios.length + 1] = {
+        halign: 'right',
+        fontStyle: 'bold',
+        cellWidth: ratioAvgW,
+      };
+
+      autoTable(doc, {
+        startY: ratioY,
+        margin: { left: marginX, right: marginX },
+        head: [[
+          'Indikator Rasio Keuangan',
+          ...chunkRatios.map((r) => `Thn ${r.yearIndex}\n(${r.calendarYear})`),
+          'Rata-rata',
+        ]],
+        body: ratioMetrics.map((m) => [
+          m.label,
+          ...chunkRatios.map((r) => fmtRatioCell(m.getVal(r))),
+          fmtRatioCell(m.avg),
+        ]),
+        theme: 'grid',
+        headStyles: {
+          fillColor: [15, 23, 42],
+          textColor: [255, 255, 255],
+          fontSize: 7.6,
+          halign: 'right',
+          cellPadding: 2.2,
+        },
+        bodyStyles: {
+          fontSize: 7.8,
+          textColor: [15, 23, 42],
+          cellPadding: 2.1,
+        },
+        columnStyles: ratioColStyles,
+        didParseCell: (data) => {
+          if (data.section === 'head' && data.column.index === 0) {
+            data.cell.styles.halign = 'left';
+          }
+          if (data.section === 'body') {
+            const meta = ratioMetrics[data.row.index];
+            if (meta?.highlight) {
+              data.cell.styles.fillColor = [240, 253, 250];
+              data.cell.styles.fontStyle = 'bold';
+            }
+            if (data.column.index > 0) {
+              const rawText = String(data.cell.raw ?? '');
+              if (rawText.startsWith('-')) {
+                data.cell.styles.textColor = [185, 28, 28];
+              }
+            }
+          }
+        },
+      });
+    }
+  }
+
+  // ==========================================
+  // HALAMAN BERIKUTNYA: TABEL PROYEKSI ARUS KAS LENGKAP PER ITEM (TANPA POTONG ANGKA)
   // ==========================================
   const allRows: { label: string; values: string[]; highlight?: 'subtle' | 'strong'; isSubItem?: boolean }[] = [
     ...state.revenues.map((rev, idx) => ({
       label: `Pendapatan: ${rev.name.trim() || `Sumber #${idx + 1}`}`,
-      values: result.cashFlows.map((cf) => formatPdfRupiah(cf.revenuesBySource[idx]?.amount ?? 0)),
+      values: result.cashFlows.map((cf) => fmtMoney(cf.revenuesBySource[idx]?.amount ?? 0)),
       isSubItem: true,
     })),
-    { label: 'Total Pendapatan', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.totalRevenue)), highlight: 'subtle' },
+    { label: 'Total Pendapatan', values: result.cashFlows.map((cf) => fmtMoney(cf.totalRevenue)), highlight: 'subtle' },
     ...state.opex.map((cost, idx) => ({
       label: `Biaya: ${cost.name.trim() || `Item #${idx + 1}`}`,
-      values: result.cashFlows.map((cf) => formatPdfRupiah(cf.opexByItem[idx]?.amount ?? 0)),
+      values: result.cashFlows.map((cf) => fmtMoney(cf.opexByItem[idx]?.amount ?? 0)),
       isSubItem: true,
     })),
     ...(revSharingActive
       ? [
           {
             label: `Biaya: Revenue Sharing (${formatPercent(revSharingRate, 1)})`,
-            values: result.cashFlows.map((cf) => formatPdfRupiah(cf.revenueSharing)),
+            values: result.cashFlows.map((cf) => fmtMoney(cf.revenueSharing)),
             isSubItem: true,
           },
         ]
       : []),
-    { label: 'Total Biaya Operasional', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.totalOpex)), highlight: 'subtle' },
-    { label: 'EBITDA', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.ebitda)), highlight: 'subtle' },
-    { label: 'Penyusutan (Garis Lurus)', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.depreciation)) },
-    { label: 'Laba Kena Pajak', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.taxableIncome)) },
-    { label: `Pajak (${state.general.taxRate}%)`, values: result.cashFlows.map((cf) => formatPdfRupiah(cf.tax)) },
-    { label: 'Laba Bersih', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.netIncome)), highlight: 'subtle' },
+    { label: 'Total Biaya Operasional', values: result.cashFlows.map((cf) => fmtMoney(cf.totalOpex)), highlight: 'subtle' },
+    { label: 'EBITDA', values: result.cashFlows.map((cf) => fmtMoney(cf.ebitda)), highlight: 'subtle' },
+    { label: 'Penyusutan (Garis Lurus)', values: result.cashFlows.map((cf) => fmtMoney(cf.depreciation)) },
+    { label: 'Laba Kena Pajak', values: result.cashFlows.map((cf) => fmtMoney(cf.taxableIncome)) },
+    { label: `Pajak (${state.general.taxRate}%)`, values: result.cashFlows.map((cf) => fmtMoney(cf.tax)) },
+    { label: 'Laba Bersih', values: result.cashFlows.map((cf) => fmtMoney(cf.netIncome)), highlight: 'subtle' },
     ...state.investments.map((item, idx) => ({
       label: `Investasi: ${item.name.trim() || `Item #${idx + 1}`}`,
       values: result.cashFlows.map((_, yIdx) => {
         const amt = invSchedules[idx]?.investmentOutflowByYear[yIdx] ?? 0;
-        return amt > 0 ? formatPdfRupiah(-amt) : 'Rp\u00A00';
+        return amt > 0 ? fmtMoney(-amt) : zeroPdfMoney;
       }),
       isSubItem: true,
     })),
@@ -1158,8 +1418,8 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
             label: 'Investasi: Modal Kerja Awal',
             values: result.cashFlows.map((cf) =>
               cf.yearIndex === 0
-                ? formatPdfRupiah(-state.general.initialWorkingCapital)
-                : 'Rp\u00A00',
+                ? fmtMoney(-state.general.initialWorkingCapital)
+                : zeroPdfMoney,
             ),
             isSubItem: true,
           },
@@ -1168,21 +1428,21 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     {
       label: 'Total Investasi & Modal Kerja',
       values: result.cashFlows.map((cf) =>
-        cf.investmentOutflow > 0 ? formatPdfRupiah(-cf.investmentOutflow) : 'Rp\u00A00',
+        cf.investmentOutflow > 0 ? fmtMoney(-cf.investmentOutflow) : zeroPdfMoney,
       ),
       highlight: 'subtle',
     },
     {
       label: 'Nilai Sisa & Pengembalian MK',
       values: result.cashFlows.map((cf) =>
-        formatPdfRupiah(cf.salvageInflow + cf.workingCapitalReturnInflow),
+        fmtMoney(cf.salvageInflow + cf.workingCapitalReturnInflow),
       ),
     },
-    { label: 'Arus Kas Bersih (NCF)', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.netCashFlow)), highlight: 'strong' },
-    { label: 'Arus Kas Kumulatif', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.cumulativeCashFlow)) },
+    { label: 'Arus Kas Bersih (NCF)', values: result.cashFlows.map((cf) => fmtMoney(cf.netCashFlow)), highlight: 'strong' },
+    { label: 'Arus Kas Kumulatif', values: result.cashFlows.map((cf) => fmtMoney(cf.cumulativeCashFlow)) },
     { label: 'Faktor Diskonto', values: result.cashFlows.map((cf) => cf.discountFactor.toFixed(4)) },
-    { label: 'PV Arus Kas', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.pvCashFlow)) },
-    { label: 'PV Kumulatif (NPV)', values: result.cashFlows.map((cf) => formatPdfRupiah(cf.cumulativePv)), highlight: 'strong' },
+    { label: 'PV Arus Kas', values: result.cashFlows.map((cf) => fmtMoney(cf.pvCashFlow)) },
+    { label: 'PV Kumulatif (NPV)', values: result.cashFlows.map((cf) => fmtMoney(cf.cumulativePv)), highlight: 'strong' },
   ];
 
   // Measure widest string so no numeric cell ever wraps onto multiple lines
@@ -1285,7 +1545,7 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
             const rawText = String(data.cell.raw ?? '');
             if (rawText.startsWith('-')) {
               data.cell.styles.textColor = [185, 28, 28];
-            } else if (rowMeta?.highlight === 'strong' && rawText !== 'Rp\u00A00') {
+            } else if (rowMeta?.highlight === 'strong' && rawText !== zeroPdfMoney) {
               data.cell.styles.textColor = [21, 128, 61];
             }
           }

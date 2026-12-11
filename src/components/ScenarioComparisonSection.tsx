@@ -11,12 +11,13 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { CheckCircle2, AlertCircle, RotateCcw, GitCompare } from 'lucide-react';
-import type { ProjectState, ScenarioConfig } from '../types/feasibility';
+import type { CurrencyCode, ProjectState, ScenarioConfig } from '../types/feasibility';
+import { normalizeCurrencyCode } from '../utils/currencies';
 import {
   calculateScenarioComparison,
   DEFAULT_SCENARIOS,
 } from '../utils/feasibilityEngine';
-import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
+import { formatDisplayCurrency, formatIndex, formatPercent } from '../utils/formatters';
 import { InfoTooltip } from './InfoTooltip';
 
 interface ScenarioComparisonSectionProps {
@@ -61,6 +62,9 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
   isDark,
 }) => {
   const [scenarios, setScenarios] = useState<ScenarioConfig[]>(DEFAULT_SCENARIOS);
+  const displayCurrency: CurrencyCode = normalizeCurrencyCode(state.general.displayCurrency);
+  const fmtMoney = (amountInIdr: number, options?: { compact?: boolean }) =>
+    formatDisplayCurrency(amountInIdr, displayCurrency, state.general, options);
 
   const comparisons = useMemo(
     () => calculateScenarioComparison(state, scenarios),
@@ -181,7 +185,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                   Net Present Value (NPV)
                 </span>
                 <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {formatRupiah(sRes.npv)}
+                  {fmtMoney(sRes.npv)}
                 </span>
               </div>
 
@@ -300,7 +304,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                         : 'text-[#C81E1E] dark:text-[#FF6961]'
                     }`}
                   >
-                    {formatRupiah(sRes.npv)}
+                    {fmtMoney(sRes.npv)}
                   </td>
                 ))}
               </tr>
@@ -390,11 +394,11 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                 <YAxis
                   tick={{ fontSize: 12, fill: axisTickColor }}
                   width={82}
-                  tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+                  tickFormatter={(val: number) => fmtMoney(val, { compact: true })}
                 />
                 <ReferenceLine y={0} stroke={isDark ? '#64748b' : '#94a3b8'} />
                 <RechartsTooltip
-                  formatter={(value) => formatRupiah(Number(value ?? 0))}
+                  formatter={(value) => fmtMoney(Number(value ?? 0))}
                   contentStyle={tooltipStyle}
                 />
                 <Bar dataKey="NPV" radius={[6, 6, 0, 0]} isAnimationActive={false}>

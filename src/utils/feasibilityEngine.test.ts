@@ -10,6 +10,11 @@ import {
   validateProjectState,
 } from './feasibilityEngine';
 import { createSampleProjectState } from './sampleData';
+import {
+  computeBreakEvenAndSwitching,
+  computeSensitivityMatrix2D,
+  computeTornadoAnalysis,
+} from './advancedAnalysis';
 import type { OperatingLineItem, ProjectState } from '../types/feasibility';
 
 test('computeEscalatedSeries handles fixed, custom, none, and avoids double escalation', () => {
@@ -828,6 +833,7 @@ async function assertWorkbookMatchesFeasibility(state: ProjectState, label: stri
       '4. Biaya Operasional',
       '5. Proyeksi Arus Kas',
       '6. Skenario & Sensitivitas',
+      '7. Rasio Keuangan Tahunan',
     ],
     `${label}: sheet order mismatch`,
   );
@@ -836,7 +842,7 @@ async function assertWorkbookMatchesFeasibility(state: ProjectState, label: stri
   assert.ok(summaryWsRaw.getCell('A1').fill, `${label}: banner should be styled`);
   assert.ok(summaryWsRaw.getCell('A5').border?.bottom, `${label}: table header should have border`);
 
-  // Evaluate EVERY formula cell across all 6 sheets to catch any #REF!, #DIV/0!, #NUM!, NaN
+  // Evaluate EVERY formula cell across all 7 sheets to catch any #REF!, #DIV/0!, #NUM!, NaN
   for (const name of wb.SheetNames) {
     const ws = wb.Sheets[name];
     const refStr = ws['!ref'];
@@ -1714,6 +1720,176 @@ test('Duration slider round-trip (5 -> 1 -> 5 and 5 -> 10 -> 5) preserves all pe
   assertSameFeasibility(richInitial, richCurrent, 'rich 5->1->normalize->5');
   assert.equal(validateProjectState(richCurrent).hasErrors, false);
 });
+
+import { computeAnnualFinancialRatios } from './financialRatios';
+
+test('computeAnnualFinancialRatios, Excel 7th sheet ratios, displayCurrency USD equivalence, and buildPdfDocument work accurately', async () => {
+  const sample = createSampleProjectState();
+  const sampleResult = calculateFeasibility(sample);
+  const sampleRatios = computeAnnualFinancialRatios(sample, sampleResult);
+
+  assert.equal(sampleRatios.yearlyRatios.length, sample.general.duration);
+  assert.ok((sampleRatios.summary.avgEbitdaMarginPct ?? 0) > 0);
+  assert.ok((sampleRatios.summary.avgRoicPct ?? 0) > 0);
+  assert.ok(sampleRatios.summary.bestMarginYear !== null);
+
+  // Edge case: zero revenue & negative EBITDA should safely produce null ratios instead of NaN/Infinity
+  const zeroRevProject: ProjectState = {
+    ...sample,
+    revenues: [],
+  };
+  const zeroRevResult = calculateFeasibility(zeroRevProject);
+  const zeroRevRatios = computeAnnualFinancialRatios(zeroRevProject, zeroRevResult);
+  assert.equal(zeroRevRatios.yearlyRatios[0].ebitdaMarginPct, null);
+  assert.equal(zeroRevRatios.yearlyRatios[0].cashConversionPct, null);
+  assert.equal(zeroRevRatios.summary.avgEbitdaMarginPct, null);
+
+  // Full PDF document includes ratios section and respects displayCurrency (USD)
+  const usdDisplayProject: ProjectState = {
+    ...sample,
+    general: {
+      ...sample.general,
+      displayCurrency: 'USD',
+      exchangeRates: {
+        ...sample.general.exchangeRates,
+        USD: 16_000,
+      },
+      usdToIdrRate: 16_000,
+    },
+  };
+  const usdResult = calculateFeasibility(usdDisplayProject);
+  const pdfDoc = buildPdfDocument(usdDisplayProject, usdResult);
+  assert.ok(pdfDoc.getNumberOfPages() >= 5);
+  const pdfBytes = new Uint8Array(pdfDoc.output('arraybuffer'));
+  assert.equal(new TextDecoder('ascii').decode(pdfBytes.slice(0, 5)), '%PDF-');
+
+  // Excel workbook with displayCurrency='USD' evaluates Sheet 1 USD NPV equivalence & Sheet 7 ratios accurately
+  const rawWb = buildFeasibilityExcelWorkbook(usdDisplayProject, usdResult);
+  const buf = Buffer.from(await rawWb.xlsx.writeBuffer());
+  const wb = XLSX.read(buf, { type: 'buffer', cellFormula: true });
+  const { evalCell } = createWorkbookEvaluator(wb);
+
+  const summaryWs = wb.Sheets['1. Ringkasan Eksekutif'];
+  const summaryRng = XLSX.utils.decode_range(summaryWs['!ref']!);
+  let usdNpvRow = -1;
+  for (let r = summaryRng.s.r; r <= summaryRng.e.r; r++) {
+    const labelCell = summaryWs[XLSX.utils.encode_cell({ r, c: 0 })]?.v;
+    if (typeof labelCell === 'string' && labelCell.startsWith('Ekuivalen NPV (USD)')) {
+      usdNpvRow = r;
+      break;
+    }
+  }
+  assert.ok(usdNpvRow >= 0, 'Expected USD NPV row on Summary sheet');
+  const evaluatedUsdNpv = Number(evalCell('1. Ringkasan Eksekutif', usdNpvRow, 1));
+  assert.ok(Math.abs(evaluatedUsdNpv - usdResult.npv / 16_000) < 1e-2);
+
+  const ratiosWs = wb.Sheets['7. Rasio Keuangan Tahunan'];
+  const ratiosRng = XLSX.utils.decode_range(ratiosWs['!ref']!);
+  let ebitdaMarginRow = -1;
+  for (let r = ratiosRng.s.r; r <= ratiosRng.e.r; r++) {
+    const labelCell = ratiosWs[XLSX.utils.encode_cell({ r, c: 0 })]?.v;
+    if (labelCell === 'EBITDA Margin (%)') {
+      ebitdaMarginRow = r;
+      break;
+    }
+  }
+  assert.ok(ebitdaMarginRow >= 0, 'Expected EBITDA Margin (%) row on Ratios sheet');
+  const yr1EbitdaMarginPct =
+    Number(evalCell('7. Rasio Keuangan Tahunan', ebitdaMarginRow, 2)) * 100;
+  assert.ok(
+    Math.abs(yr1EbitdaMarginPct - (sampleRatios.yearlyRatios[0].ebitdaMarginPct ?? 0)) < 1e-4,
+  );
+  const avgEbitdaMarginPct =
+    Number(
+      evalCell('7. Rasio Keuangan Tahunan', ebitdaMarginRow, 2 + usdDisplayProject.general.duration),
+    ) * 100;
+  assert.ok(
+    Math.abs(avgEbitdaMarginPct - (sampleRatios.summary.avgEbitdaMarginPct ?? 0)) < 1e-4,
+  );
+});
+
+test('computeBreakEvenAndSwitching computes accurate BEP, unit BEP, and NPV=0 switching thresholds', () => {
+  const sample = createSampleProjectState();
+  const baseResult = calculateFeasibility(sample);
+  const report = computeBreakEvenAndSwitching(sample, baseResult);
+
+  assert.equal(report.yearlyRows.length, sample.general.duration);
+  assert.ok((report.avgBepEbitdaRevenue ?? 0) > 0);
+  assert.ok((report.avgBepEbitRevenue ?? 0) >= (report.avgBepEbitdaRevenue ?? 0));
+  assert.equal(report.unitSummary, null);
+
+  // Verify unit BEP calculation when primary revenue uses unit_price
+  const unitProject: ProjectState = {
+    ...sample,
+    revenues: [
+      {
+        ...sample.revenues[0],
+        inputMode: 'unit_price',
+        unitLabel: 'kg',
+        unitPrice: 250_000,
+        unitFrequency: 'monthly',
+        yearlyVolumes: [300, 300, 300, 300, 300],
+      },
+      ...sample.revenues.slice(1),
+    ],
+  };
+  const unitReport = computeBreakEvenAndSwitching(unitProject);
+  assert.ok(unitReport.unitSummary !== null, 'Expected unit BEP summary for unit_price project');
+  assert.equal(unitReport.unitSummary.unitLabel, 'kg');
+  assert.ok((unitReport.unitSummary.bepEbitdaVolume ?? 0) > 0);
+
+  // Verify switching values satisfy NPV ≈ 0 when applied back to calculateFeasibility
+  const revSwitch = report.switchingValues.find((s) => s.key === 'revenue');
+  assert.ok(revSwitch && revSwitch.status === 'found' && revSwitch.deltaPct !== null);
+  const revAtSwitch = calculateFeasibility(sample, {
+    revenueMultiplier: 1 + revSwitch.deltaPct / 100,
+  });
+  assert.ok(Math.abs(revAtSwitch.npv) < 5_000, `Expected NPV near 0 at revenue switch, got ${revAtSwitch.npv}`);
+
+  const opexSwitch = report.switchingValues.find((s) => s.key === 'opex');
+  assert.ok(opexSwitch && opexSwitch.status === 'found' && opexSwitch.deltaPct !== null);
+  const opexAtSwitch = calculateFeasibility(sample, {
+    opexMultiplier: 1 + opexSwitch.deltaPct / 100,
+  });
+  assert.ok(Math.abs(opexAtSwitch.npv) < 5_000, `Expected NPV near 0 at opex switch, got ${opexAtSwitch.npv}`);
+
+  const capexSwitch = report.switchingValues.find((s) => s.key === 'capex');
+  assert.ok(capexSwitch && capexSwitch.status === 'found' && capexSwitch.deltaPct !== null);
+  const capexAtSwitch = calculateFeasibility(sample, {
+    capexMultiplier: 1 + capexSwitch.deltaPct / 100,
+  });
+  assert.ok(Math.abs(capexAtSwitch.npv) < 5_000, `Expected NPV near 0 at capex switch, got ${capexAtSwitch.npv}`);
+
+  const waccSwitch = report.switchingValues.find((s) => s.key === 'wacc');
+  assert.ok(waccSwitch && waccSwitch.status === 'found' && waccSwitch.thresholdValuePct !== null);
+  const waccAtSwitch = calculateFeasibility(sample, {
+    discountRateOverridePct: waccSwitch.thresholdValuePct,
+  });
+  assert.ok(Math.abs(waccAtSwitch.npv) < 5_000, `Expected NPV near 0 at WACC switch, got ${waccAtSwitch.npv}`);
+});
+
+test('computeTornadoAnalysis and computeSensitivityMatrix2D produce valid sorted outputs', () => {
+  const sample = createSampleProjectState();
+  const baseResult = calculateFeasibility(sample);
+
+  const tornado = computeTornadoAnalysis(sample, 20, baseResult);
+  assert.ok(tornado.length >= 3);
+  for (let i = 1; i < tornado.length; i++) {
+    assert.ok(tornado[i - 1].spread >= tornado[i].spread, 'Tornado bars must be sorted descending by spread');
+  }
+
+  const matrixRevOpex = computeSensitivityMatrix2D(sample, 'revenue_vs_opex');
+  assert.equal(matrixRevOpex.cells.length, 5);
+  assert.equal(matrixRevOpex.cells[0].length, 5);
+  assert.equal(matrixRevOpex.cells[2][2].isBaseCase, true);
+  assert.ok(Math.abs(matrixRevOpex.cells[2][2].npv - baseResult.npv) < 1e-3);
+
+  const matrixRevWacc = computeSensitivityMatrix2D(sample, 'revenue_vs_wacc');
+  assert.equal(matrixRevWacc.cells[2][2].isBaseCase, true);
+  assert.ok(Math.abs(matrixRevWacc.cells[2][2].npv - baseResult.npv) < 1e-3);
+});
+
+
 
 
 

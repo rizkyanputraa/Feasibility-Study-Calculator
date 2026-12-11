@@ -12,7 +12,12 @@ import {
   computeItemDepreciation,
   resizeNumberArray,
 } from './feasibilityEngine.ts';
-import { normalizeCurrencyCode, resolveCurrencyRateToIdr } from './currencies.ts';
+import {
+  CURRENCY_META,
+  normalizeCurrencyCode,
+  resolveCurrencyRateToIdr,
+} from './currencies.ts';
+import { computeAnnualFinancialRatios } from './financialRatios.ts';
 import {
   getFrequencyMultiplier,
   getFrequencyShortLabel,
@@ -24,6 +29,7 @@ const SHEET_INVESTMENT = '3. Investasi & Penyusutan';
 const SHEET_OPEX = '4. Biaya Operasional';
 const SHEET_CASHFLOW = '5. Proyeksi Arus Kas';
 const SHEET_SCENARIO = '6. Skenario & Sensitivitas';
+const SHEET_RATIOS = '7. Rasio Keuangan Tahunan';
 
 const FMT_IDR = '"Rp "#,##0;[Red]-"Rp "#,##0;"-"';
 const FMT_NUM = '#,##0;-#,##0;"0"';
@@ -46,7 +52,7 @@ interface SheetTheme {
 }
 
 const THEMES: Record<
-  'summary' | 'revenue' | 'investment' | 'opex' | 'cashflow' | 'scenario',
+  'summary' | 'revenue' | 'investment' | 'opex' | 'cashflow' | 'scenario' | 'ratios',
   SheetTheme
 > = {
   summary: {
@@ -108,6 +114,16 @@ const THEMES: Record<
     tableHeaderBg: 'FF5B21B6',
     totalBg: 'FFEDE9FE',
     subtotalBg: 'FFF5F3FF',
+  },
+  ratios: {
+    tabArgb: 'FF0E7490',
+    bannerBg: 'FF164E63',
+    subBannerBg: 'FFECFEFF',
+    accent: 'FF0891B2',
+    sectionBg: 'FFCFFAFE',
+    tableHeaderBg: 'FF155E75',
+    totalBg: 'FFCFFAFE',
+    subtotalBg: 'FFECFEFF',
   },
 };
 
@@ -2477,7 +2493,23 @@ function buildSummarySheet(params: {
     ],
     { rowRole: 'data', zebraIndex: 0 },
   );
-  sb.applyOuterBoxBorder(secAHeader, 0, revShareRow, 3, theme.accent);
+  const displayCurrency = normalizeCurrencyCode(state.general.displayCurrency);
+  const displayRateToIdr = resolveCurrencyRateToIdr(displayCurrency, state.general);
+  const displayCurrRow = sb.addRow(
+    [
+      'Mata Uang Tampilan (UI/PDF)',
+      styledStr(
+        displayCurrency === 'IDR'
+          ? CURRENCY_META.IDR.shortLabel
+          : `${displayCurrency} (1 ${displayCurrency} = Rp ${displayRateToIdr.toLocaleString('id-ID')})`,
+        { align: 'right', bold: true },
+      ),
+      'Basis Kertas Kerja: IDR',
+      'Seluruh rumus akuntansi kertas kerja dihitung konsisten dalam Rupiah (IDR)',
+    ],
+    { rowRole: 'data', zebraIndex: 1 },
+  );
+  sb.applyOuterBoxBorder(secAHeader, 0, displayCurrRow, 3, theme.accent);
 
   sb.addBlankRow(14);
 
@@ -2759,7 +2791,30 @@ function buildSummarySheet(params: {
     ],
     { rowRole: 'total', heightPt: 26 },
   );
-  sb.applyOuterBoxBorder(secCHeader, 0, verdictRow, 3, theme.accent);
+  let lastSecCRow = verdictRow;
+  if (displayCurrency !== 'IDR') {
+    const fmtDisplayCurr =
+      displayCurrency === 'JPY'
+        ? `"${displayCurrency} "#,##0;[Red]-"${displayCurrency} "#,##0;"-"`
+        : `"${displayCurrency} "#,##0.00;[Red]-"${displayCurrency} "#,##0.00;"-"`;
+    lastSecCRow = sb.addRow(
+      [
+        styledStr(`Ekuivalen NPV (${displayCurrency})`, { bold: true }),
+        fmlCell(
+          `${ref(npvRow, 1)}/${displayRateToIdr}`,
+          result.npv / displayRateToIdr,
+          fmtDisplayCurr,
+          { bold: true },
+        ),
+        styledStr(`Kurs 1 ${displayCurrency} = Rp ${displayRateToIdr.toLocaleString('id-ID')}`, {
+          align: 'center',
+        }),
+        styledStr('Konversi NPV sesuai mata uang tampilan', { align: 'center', role: 'muted' }),
+      ],
+      { rowRole: 'data', zebraIndex: 1, heightPt: 22 },
+    );
+  }
+  sb.applyOuterBoxBorder(secCHeader, 0, lastSecCRow, 3, theme.accent);
 
   sb.addBlankRow(14);
 
@@ -2829,6 +2884,13 @@ function buildSummarySheet(params: {
       'Garis Ganda = Total Akuntansi',
       'Uji Pesimis/Moderat/Optimis, matriks NPV 2D, dan mitigasi risiko',
       'subtotal',
+    ],
+    [
+      SHEET_RATIOS,
+      'Rasio Profitabilitas, BOPO, ROA & ROIC',
+      'Persen (%) = Rasio Kinerja',
+      'Evaluasi margin EBITDA/Net, efisiensi biaya operasional, ROIC, & konversi kas tahunan',
+      'badgeGood',
     ],
   ];
   let lastGuideRow = guideHeader;
@@ -3060,6 +3122,375 @@ function buildScenarioAndSensitivitySheet(
   return sb.finalize([26, 20, 20, 22, 22, 22, 16, 14, 22, 20], undefined, false);
 }
 
+function buildFinancialRatiosSheet(params: {
+  wb: ExcelJS.Workbook;
+  state: ProjectState;
+  result: FeasibilityResult;
+  cfMeta: ReturnType<typeof buildCashFlowSheet>;
+}): ExcelJS.Worksheet {
+  const { wb, state, result, cfMeta } = params;
+  const theme = THEMES.ratios;
+  const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
+  const baseYear = Math.round(state.general.baseYear || new Date().getFullYear());
+  const ratiosReport = computeAnnualFinancialRatios(state, result);
+  const sb = new StyledSheetBuilder(wb, SHEET_RATIOS, theme);
+
+  const fmtPctOrDash = (v: number | null) =>
+    v !== null && Number.isFinite(v)
+      ? pctCell(v, { bold: true })
+      : styledStr('-', { align: 'right', role: 'muted' });
+
+  sb.addBanner(
+    'ANALISIS RASIO KEUANGAN TAHUNAN (PROFITABILITAS & PENGEMBALIAN)',
+    `Proyek: ${state.general.projectName || 'Tanpa Nama'} · Tahun Operasional 1 s.d. ${duration} (${baseYear + 1}–${baseYear + duration}) · Basis Perhitungan IDR`,
+    duration + 3,
+  );
+
+  // Bagian A: Ringkasan Rata-rata & Tren Rasio Keuangan
+  sb.addSectionTitle('A. RINGKASAN RATA-RATA & TREN RASIO KEUANGAN OPERASIONAL', 4);
+  const secAHeader = sb.addRow(
+    ['Indikator Rasio', 'Rata-Rata / Nilai', 'Konteks / Basis', 'Interpretasi'],
+    { rowRole: 'tableHeader', heightPt: 26 },
+  );
+  sb.setCell(secAHeader, 1, styledStr('Rata-Rata / Nilai', { align: 'right' }), {
+    rowRole: 'tableHeader',
+  });
+
+  const bestMarginStr = ratiosReport.summary.bestMarginYear
+    ? `Thn ${ratiosReport.summary.bestMarginYear.yearIndex} (${ratiosReport.summary.bestMarginYear.calendarYear}): ${ratiosReport.summary.bestMarginYear.netMarginPct.toFixed(1).replace('.', ',')}%`
+    : 'Belum tersedia';
+  const trendVal = ratiosReport.summary.marginTrendDeltaPct;
+  const trendStr =
+    trendVal !== null
+      ? `${trendVal >= 0 ? '+' : ''}${trendVal.toFixed(1).replace('.', ',')} poin (Thn 1 → ${duration})`
+      : '-';
+
+  const secARows: [string, StyledCellSpec, string, string][] = [
+    [
+      'Rata-rata EBITDA Margin',
+      fmtPctOrDash(ratiosReport.summary.avgEbitdaMarginPct),
+      'EBITDA / Total Pendapatan',
+      'Mengukur marjin kas operasional sebelum penyusutan & pajak',
+    ],
+    [
+      'Rata-rata EBIT Margin',
+      fmtPctOrDash(ratiosReport.summary.avgEbitMarginPct),
+      'EBIT / Total Pendapatan',
+      'Mengukur profitabilitas operasi setelah beban penyusutan',
+    ],
+    [
+      'Rata-rata Net Profit Margin',
+      fmtPctOrDash(ratiosReport.summary.avgNetMarginPct),
+      bestMarginStr,
+      `Tren Net Margin: ${trendStr}`,
+    ],
+    [
+      'Rata-rata Rasio Biaya Ops (BOPO)',
+      fmtPctOrDash(ratiosReport.summary.avgOperatingRatioPct),
+      'Total Biaya Ops / Pendapatan',
+      'Semakin rendah menandakan efisiensi biaya operasional lebih baik',
+    ],
+    [
+      'Rata-rata Return on Assets (ROA)',
+      fmtPctOrDash(ratiosReport.summary.avgRoaPct),
+      'Laba Bersih / Aset Bersih Rata-rata',
+      'Efektivitas aset investasi menghasilkan laba bersih tahunan',
+    ],
+    [
+      'Rata-rata ROIC',
+      fmtPctOrDash(ratiosReport.summary.avgRoicPct),
+      'NOPAT / Modal Terinvestasi Rata-rata',
+      'Bandingkan dengan WACC untuk mengukur penciptaan nilai modal',
+    ],
+    [
+      'Rata-rata Konversi Kas (OCF / EBITDA)',
+      fmtPctOrDash(ratiosReport.summary.avgCashConversionPct),
+      'Arus Kas Operasional / EBITDA',
+      'Proporsi laba operasional yang terealisasi menjadi kas masuk',
+    ],
+  ];
+
+  let lastSecARow = secAHeader;
+  secARows.forEach(([label, valCell, ctx, desc], idx) => {
+    lastSecARow = sb.addRow([styledStr(label, { bold: true }), valCell, ctx, desc], {
+      rowRole: 'data',
+      zebraIndex: idx,
+      heightPt: 22,
+    });
+  });
+  sb.applyOuterBoxBorder(secAHeader, 0, lastSecARow, 3, theme.accent);
+
+  sb.addBlankRow(14);
+
+  // Bagian B: Rincian Rasio Keuangan per Tahun (Live Formula Referensi ke Sheet 5)
+  const totalCol = 2 + duration;
+  sb.addSectionTitle('B. RINCIAN RASIO KEUANGAN PER TAHUN (REFERENSI LANGSUNG KE PROYEKSI ARUS KAS)', totalCol + 1);
+
+  const tableHeader: CellInput[] = ['Komponen Basis & Rasio Keuangan', 'Rumus / Referensi Sheet'];
+  for (let t = 1; t <= duration; t++) {
+    tableHeader.push(`Thn ${t}\n(${baseYear + t})`);
+  }
+  tableHeader.push('Rata-Rata');
+  const secBHeader = sb.addRow(tableHeader, {
+    rowRole: 'tableHeader',
+    defaultAlignFromCol: 2,
+    heightPt: 30,
+  });
+
+  const yearStartCol = 2;
+  const yearCols: number[] = [];
+  for (let t = 1; t <= duration; t++) {
+    yearCols.push(yearStartCol + (t - 1));
+  }
+
+  const addRefBaseRow = (
+    label: string,
+    formulaDesc: string,
+    getCfRef: (t: number, localCol: number) => string,
+    getVal: (r: (typeof ratiosReport.yearlyRatios)[number]) => number,
+    zebraIndex: number,
+    isBold = false,
+  ): number => {
+    const rowIdx = sb.nextRow;
+    const cells: CellInput[] = [
+      styledStr(label, { bold: isBold }),
+      styledStr(formulaDesc, { role: 'ref' }),
+    ];
+    let sumVal = 0;
+    ratiosReport.yearlyRatios.forEach((r, i) => {
+      const c = yearStartCol + i;
+      const val = getVal(r);
+      sumVal += val;
+      cells.push(fmlCell(getCfRef(r.yearIndex, c), val, FMT_IDR, { bold: isBold }));
+    });
+    const avgVal = ratiosReport.yearlyRatios.length > 0 ? sumVal / ratiosReport.yearlyRatios.length : 0;
+    cells.push(
+      fmlCell(
+        `(${sumRangeFormula(rowIdx, yearStartCol, rowIdx, yearStartCol + duration - 1)})/${Math.max(1, duration)}`,
+        avgVal,
+        FMT_IDR,
+        { bold: true },
+      ),
+    );
+    return sb.addRow(cells, { rowRole: 'data', zebraIndex });
+  };
+
+  const revLocalRow = addRefBaseRow(
+    'Pendapatan Kotor (Rp)',
+    `Ref: ${SHEET_CASHFLOW}`,
+    (t) => ref(cfMeta.totalRevenueRow, cfMeta.yearStartCol + t, SHEET_CASHFLOW),
+    (r) => r.totalRevenue,
+    0,
+  );
+  const opexLocalRow = addRefBaseRow(
+    'Total Biaya Operasional (Rp)',
+    `Ref: ${SHEET_CASHFLOW}`,
+    (t) => ref(cfMeta.totalOpexRow, cfMeta.yearStartCol + t, SHEET_CASHFLOW),
+    (r) => r.totalOpex,
+    1,
+  );
+  const ebitdaLocalRow = addRefBaseRow(
+    'EBITDA (Rp)',
+    `Ref: ${SHEET_CASHFLOW}`,
+    (t) => ref(cfMeta.ebitdaRow, cfMeta.yearStartCol + t, SHEET_CASHFLOW),
+    (r) => r.ebitda,
+    0,
+    true,
+  );
+  const ebitLocalRow = addRefBaseRow(
+    'EBIT (EBITDA − Penyusutan) (Rp)',
+    `Ref: ${SHEET_CASHFLOW}`,
+    (t, c) =>
+      `${ref(ebitdaLocalRow, c)}-${ref(cfMeta.depreciationRow, cfMeta.yearStartCol + t, SHEET_CASHFLOW)}`,
+    (r) => r.ebit,
+    1,
+  );
+  const niLocalRow = addRefBaseRow(
+    'Laba Bersih / Net Income (Rp)',
+    `Ref: ${SHEET_CASHFLOW}`,
+    (t) => ref(cfMeta.netIncomeRow, cfMeta.yearStartCol + t, SHEET_CASHFLOW),
+    (r) => r.netIncome,
+    0,
+    true,
+  );
+  const ocfLocalRow = addRefBaseRow(
+    'Arus Kas Operasional / OCF (Rp)',
+    `Ref: ${SHEET_CASHFLOW}`,
+    (t) => ref(cfMeta.operatingCfRow, cfMeta.yearStartCol + t, SHEET_CASHFLOW),
+    (r) => r.operatingCashFlow,
+    1,
+  );
+
+  // Basis Investasi Bruto Akumulasi (live formula)
+  const cumGrossInvLocalRow = sb.nextRow;
+  const cumGrossCells: CellInput[] = [
+    'Akumulasi Investasi Bruto (Rp)',
+    'Thn 0 + akumulasi CapEx s.d. tahun berjalan',
+  ];
+  let cumGrossSum = 0;
+  ratiosReport.yearlyRatios.forEach((r, i) => {
+    const c = yearStartCol + i;
+    const cfCol = cfMeta.yearStartCol + r.yearIndex;
+    const formula =
+      i === 0
+        ? `${ref(cfMeta.totalInvOutflowRow, cfMeta.yearStartCol, SHEET_CASHFLOW)}+${ref(cfMeta.totalInvOutflowRow, cfCol, SHEET_CASHFLOW)}`
+        : `${ref(cumGrossInvLocalRow, c - 1)}+${ref(cfMeta.totalInvOutflowRow, cfCol, SHEET_CASHFLOW)}`;
+    cumGrossSum += r.cumulativeGrossInvestment;
+    cumGrossCells.push(fmlCell(formula, r.cumulativeGrossInvestment, FMT_IDR));
+  });
+  cumGrossCells.push(
+    fmlCell(
+      `(${sumRangeFormula(cumGrossInvLocalRow, yearStartCol, cumGrossInvLocalRow, yearStartCol + duration - 1)})/${Math.max(1, duration)}`,
+      ratiosReport.yearlyRatios.length > 0 ? cumGrossSum / ratiosReport.yearlyRatios.length : 0,
+      FMT_IDR,
+      { bold: true },
+    ),
+  );
+  sb.addRow(cumGrossCells, { rowRole: 'helper' });
+
+  // Basis Modal Rata-rata (Net Capital Base untuk ROA & ROIC)
+  const effCapLocalRow = sb.nextRow;
+  const effCapCells: CellInput[] = [
+    'Basis Modal Rata-rata / Net Capital Base (Rp)',
+    'Rata-rata nilai buku investasi awal & akhir tahun',
+  ];
+  let effCapSum = 0;
+  ratiosReport.yearlyRatios.forEach((r) => {
+    effCapSum += r.avgNetCapitalBase;
+    effCapCells.push(numCell(r.avgNetCapitalBase, FMT_IDR));
+  });
+  effCapCells.push(
+    fmlCell(
+      `(${sumRangeFormula(effCapLocalRow, yearStartCol, effCapLocalRow, yearStartCol + duration - 1)})/${Math.max(1, duration)}`,
+      ratiosReport.yearlyRatios.length > 0 ? effCapSum / ratiosReport.yearlyRatios.length : 0,
+      FMT_IDR,
+      { bold: true },
+    ),
+  );
+  sb.addRow(effCapCells, { rowRole: 'helper' });
+
+  const taxRateRef = `${qSheet(SHEET_CASHFLOW)}!${cfMeta.taxRateParamCell}`;
+
+  const addRatioFormulaRow = (
+    label: string,
+    formulaLabel: string,
+    buildYearFormula: (c: number) => string,
+    getVal: (r: (typeof ratiosReport.yearlyRatios)[number]) => number | null,
+    avgVal: number | null,
+    rowRole: RowApplyOptions['rowRole'],
+    zebraIndex: number,
+  ): number => {
+    const rowIdx = sb.nextRow;
+    const cells: CellInput[] = [
+      styledStr(label, { bold: rowRole === 'subtotal' || rowRole === 'hero' }),
+      styledStr(formulaLabel, { role: 'muted' }),
+    ];
+    ratiosReport.yearlyRatios.forEach((r, i) => {
+      const c = yearStartCol + i;
+      const val = getVal(r);
+      const formula = buildYearFormula(c);
+      if (val !== null && Number.isFinite(val)) {
+        cells.push(fmlCell(formula, val / 100, FMT_PCT, { bold: rowRole === 'subtotal' || rowRole === 'hero' }));
+      } else {
+        cells.push(strFmlCell(formula, '-', { align: 'right', role: 'muted' }));
+      }
+    });
+    const countExpr = `SUM(${yearCols.map((c) => `IF(${ref(rowIdx, c)}="-",0,1)`).join(',')})`;
+    const sumExpr = `SUM(${yearCols.map((c) => `IF(${ref(rowIdx, c)}="-",0,${ref(rowIdx, c)})`).join(',')})`;
+    const avgFormula = `IF(${countExpr}>0,(${sumExpr})/${countExpr},"-")`;
+    if (avgVal !== null && Number.isFinite(avgVal)) {
+      cells.push(fmlCell(avgFormula, avgVal / 100, FMT_PCT, { bold: true }));
+    } else {
+      cells.push(strFmlCell(avgFormula, '-', { align: 'right', role: 'muted' }));
+    }
+    return sb.addRow(cells, { rowRole, zebraIndex, heightPt: 22 });
+  };
+
+  addRatioFormulaRow(
+    'EBITDA Margin (%)',
+    'EBITDA / Total Pendapatan',
+    (c) => `IF(${ref(revLocalRow, c)}>0.000001,${ref(ebitdaLocalRow, c)}/${ref(revLocalRow, c)},"-")`,
+    (r) => r.ebitdaMarginPct,
+    ratiosReport.summary.avgEbitdaMarginPct,
+    'subtotal',
+    0,
+  );
+  addRatioFormulaRow(
+    'EBIT Margin (%)',
+    'EBIT / Total Pendapatan',
+    (c) => `IF(${ref(revLocalRow, c)}>0.000001,${ref(ebitLocalRow, c)}/${ref(revLocalRow, c)},"-")`,
+    (r) => r.ebitMarginPct,
+    ratiosReport.summary.avgEbitMarginPct,
+    'data',
+    1,
+  );
+  addRatioFormulaRow(
+    'Net Profit Margin (%)',
+    'Laba Bersih / Total Pendapatan',
+    (c) => `IF(${ref(revLocalRow, c)}>0.000001,${ref(niLocalRow, c)}/${ref(revLocalRow, c)},"-")`,
+    (r) => r.netMarginPct,
+    ratiosReport.summary.avgNetMarginPct,
+    'subtotal',
+    0,
+  );
+  addRatioFormulaRow(
+    'Rasio Biaya Operasional (BOPO)',
+    'Total Biaya Ops / Total Pendapatan',
+    (c) => `IF(${ref(revLocalRow, c)}>0.000001,${ref(opexLocalRow, c)}/${ref(revLocalRow, c)},"-")`,
+    (r) => r.operatingRatioPct,
+    ratiosReport.summary.avgOperatingRatioPct,
+    'data',
+    1,
+  );
+  addRatioFormulaRow(
+    'Return on Assets / ROA (%)',
+    'Laba Bersih / Net Capital Base',
+    (c) => `IF(${ref(effCapLocalRow, c)}>0.000001,${ref(niLocalRow, c)}/${ref(effCapLocalRow, c)},"-")`,
+    (r) => r.roaPct,
+    ratiosReport.summary.avgRoaPct,
+    'data',
+    0,
+  );
+  addRatioFormulaRow(
+    'Return on Invested Capital / ROIC (%)',
+    'EBIT×(1 − Pajak) / Net Capital Base',
+    (c) =>
+      `IF(${ref(effCapLocalRow, c)}>0.000001,(${ref(ebitLocalRow, c)}*(1-${taxRateRef}))/${ref(effCapLocalRow, c)},"-")`,
+    (r) => r.roicPct,
+    ratiosReport.summary.avgRoicPct,
+    'subtotal',
+    1,
+  );
+  addRatioFormulaRow(
+    'Return atas CapEx (%)',
+    'Laba Bersih / Investasi Bruto Akumulasi',
+    (c) =>
+      `IF(${ref(cumGrossInvLocalRow, c)}>0.000001,${ref(niLocalRow, c)}/${ref(cumGrossInvLocalRow, c)},"-")`,
+    (r) => r.capexReturnPct,
+    ratiosReport.summary.avgCapexReturnPct,
+    'data',
+    0,
+  );
+  const lastRatioRow = addRatioFormulaRow(
+    'Konversi Kas / Cash Conversion (%)',
+    'OCF / EBITDA (jika EBITDA > 0)',
+    (c) =>
+      `IF(${ref(ebitdaLocalRow, c)}>0.000001,${ref(ocfLocalRow, c)}/${ref(ebitdaLocalRow, c)},"-")`,
+    (r) => r.cashConversionPct,
+    ratiosReport.summary.avgCashConversionPct,
+    'hero',
+    1,
+  );
+
+  sb.applyOuterBoxBorder(secBHeader, 0, lastRatioRow, totalCol, theme.accent);
+
+  const minColWidths: number[] = [38, 36];
+  for (let t = 1; t <= duration; t++) minColWidths.push(18);
+  minColWidths.push(20);
+
+  return sb.finalize(minColWidths, { xSplit: 2, ySplit: 0 });
+}
+
 function toIdrOperatingItem(
   item: OperatingLineItem,
   general: ProjectState['general'],
@@ -3113,13 +3544,14 @@ export function buildFeasibilityExcelWorkbook(
   wb.modified = new Date();
   wb.calcProperties.fullCalcOnLoad = true;
 
-  // Pre-create worksheets in exact reading order 1 -> 2 -> 3 -> 4 -> 5 -> 6
+  // Pre-create worksheets in exact reading order 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7
   wb.addWorksheet(SHEET_SUMMARY);
   wb.addWorksheet(SHEET_REVENUE);
   wb.addWorksheet(SHEET_INVESTMENT);
   wb.addWorksheet(SHEET_OPEX);
   wb.addWorksheet(SHEET_CASHFLOW);
   wb.addWorksheet(SHEET_SCENARIO);
+  wb.addWorksheet(SHEET_RATIOS);
 
   const revMeta = buildOperatingScheduleSheet({
     wb,
@@ -3182,6 +3614,13 @@ export function buildFeasibilityExcelWorkbook(
   });
 
   buildScenarioAndSensitivitySheet(wb, idrState);
+
+  buildFinancialRatiosSheet({
+    wb,
+    state: idrState,
+    result,
+    cfMeta,
+  });
 
   return wb;
 }

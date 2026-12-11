@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CurrencyCode,
   CustomChartConfig,
   CustomChartPalette,
   CustomChartPreset,
@@ -39,6 +40,7 @@ import type {
   FeasibilityResult,
   ProjectState,
 } from '../types/feasibility';
+import { normalizeCurrencyCode } from '../utils/currencies';
 import {
   CHART_PALETTES,
   CHART_PRESET_METADATA,
@@ -48,7 +50,7 @@ import {
   getAvailableChartMetrics,
   type ChartMetricOption,
 } from '../utils/chartBuilderData';
-import { formatRupiah } from '../utils/formatters';
+import { formatDisplayCurrency } from '../utils/formatters';
 
 interface CustomChartBuilderProps {
   state: ProjectState;
@@ -107,6 +109,9 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
     () => buildCustomChartDataset(config, state, result),
     [config, state, result],
   );
+  const displayCurrency: CurrencyCode = normalizeCurrencyCode(state.general.displayCurrency);
+  const fmtMoney = (amountInIdr: number, options?: { compact?: boolean }) =>
+    formatDisplayCurrency(amountInIdr, displayCurrency, state.general, options);
 
   const axisTickColor = isDark ? '#94a3b8' : '#64748b';
   const gridStrokeColor = isDark ? '#2C2C2E' : '#E5E7EB';
@@ -181,7 +186,7 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
               formatter={(value) => {
                 const num = Number(value ?? 0);
                 const pct = totalDonut > 0 ? ((num / totalDonut) * 100).toFixed(1) : '0.0';
-                return `${formatRupiah(num)} (${pct}%)`;
+                return `${fmtMoney(num)} (${pct}%)`;
               }}
               contentStyle={tooltipStyle}
             />
@@ -212,10 +217,10 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
             <YAxis
               tick={{ fontSize: 12, fill: axisTickColor }}
               width={82}
-              tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+              tickFormatter={(val: number) => fmtMoney(val, { compact: true })}
             />
             <RechartsTooltip
-              formatter={(value) => formatRupiah(Number(value ?? 0))}
+              formatter={(value) => fmtMoney(Number(value ?? 0))}
               labelFormatter={(label) => `Periode ${label}`}
               contentStyle={tooltipStyle}
             />
@@ -260,10 +265,10 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
             <YAxis
               tick={{ fontSize: 12, fill: axisTickColor }}
               width={82}
-              tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+              tickFormatter={(val: number) => fmtMoney(val, { compact: true })}
             />
             <RechartsTooltip
-              formatter={(value) => formatRupiah(Number(value ?? 0))}
+              formatter={(value) => fmtMoney(Number(value ?? 0))}
               labelFormatter={(label) => `Periode ${label}`}
               contentStyle={tooltipStyle}
             />
@@ -309,10 +314,10 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
           <YAxis
             tick={{ fontSize: 12, fill: axisTickColor }}
             width={82}
-            tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+            tickFormatter={(val: number) => fmtMoney(val, { compact: true })}
           />
           <RechartsTooltip
-            formatter={(value) => formatRupiah(Number(value ?? 0))}
+            formatter={(value) => fmtMoney(Number(value ?? 0))}
             labelFormatter={(label) => `Periode ${label}`}
             contentStyle={tooltipStyle}
           />

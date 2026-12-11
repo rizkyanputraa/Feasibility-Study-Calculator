@@ -162,14 +162,20 @@ function isTransientError(err: unknown): boolean {
     rawMessage.includes('HIGH DEMAND') ||
     rawMessage.includes('ETIMEDOUT') ||
     rawMessage.includes('ECONNRESET') ||
+    rawMessage.includes('TIMEOUT') ||
+    rawMessage.includes('ABORT') ||
     rawMessage.includes('503')
   );
 }
 
-function classifyGeminiError(err: unknown): { status: number; message: string } {
+function classifyGeminiError(
+  err: unknown,
+  context: 'document' | 'memo' = 'document',
+): { status: number; message: string } {
   const status = (err as { status?: number })?.status;
   const rawMessage = err instanceof Error ? err.message : String(err);
   const upper = rawMessage.toUpperCase();
+  const actionLabel = context === 'memo' ? 'Buat Narasi AI' : 'Analisis & Ekstrak Data';
 
   if (upper.includes('API_KEY_INVALID') || upper.includes('PERMISSION_DENIED') || status === 403 || upper.includes('403')) {
     return {
@@ -183,10 +189,17 @@ function classifyGeminiError(err: unknown): { status: number; message: string } 
       message: 'Batas kuota permintaan AI sedang penuh. Silakan coba beberapa saat lagi.',
     };
   }
-  if (status === 503 || upper.includes('UNAVAILABLE') || upper.includes('HIGH DEMAND')) {
+  if (
+    status === 503 ||
+    status === 504 ||
+    upper.includes('UNAVAILABLE') ||
+    upper.includes('HIGH DEMAND') ||
+    upper.includes('TIMEOUT') ||
+    upper.includes('ABORT')
+  ) {
     return {
       status: 503,
-      message: 'Server AI sedang mengalami lonjakan permintaan sementara. Silakan klik Analisis & Ekstrak Data kembali dalam beberapa detik.',
+      message: `Server AI sedang mengalami lonjakan permintaan sementara. Silakan klik ${actionLabel} kembali dalam beberapa detik.`,
     };
   }
   if (upper.includes('NOT_FOUND') || status === 404 || upper.includes('404')) {
@@ -197,7 +210,10 @@ function classifyGeminiError(err: unknown): { status: number; message: string } 
   }
   return {
     status: 500,
-    message: 'Gagal memproses dokumen dengan AI. Pastikan isi dokumen terbaca jelas dan coba kembali.',
+    message:
+      context === 'memo'
+        ? 'Gagal menyusun memo eksekutif dengan AI. Silakan coba kembali dalam beberapa saat.'
+        : 'Gagal memproses dokumen dengan AI. Pastikan isi dokumen terbaca jelas dan coba kembali.',
   };
 }
 
@@ -490,6 +506,34 @@ async function startServer(): Promise<void> {
       res.status(classified.status).json({ error: classified.message });
     }
   });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
+
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (req.path.startsWith('/api')) {
+        const status =
+          typeof (err as { status?: number })?.status === 'number'
+            ? (err as { status: number }).status
+            : 500;
+        res.status(status).json({
+          error:
+            status === 413
+              ? 'Ukuran data melebihi batas maksimal server.'
+              : 'Terjadi gangguan pada server API.',
+        });
+        return;
+      }
+      next(err);
+    },
+  );
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');

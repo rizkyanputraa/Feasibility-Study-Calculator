@@ -1,0 +1,672 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip as RechartsTooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { Activity, Download, TrendingDown, TrendingUp } from 'lucide-react';
+import type { FeasibilityResult, ProjectState } from '../types/feasibility';
+import { computeAnnualFinancialRatios } from '../utils/financialRatios';
+import { formatPercent } from '../utils/formatters';
+import { InfoTooltip } from './InfoTooltip';
+
+interface FinancialRatiosSectionProps {
+  state: ProjectState;
+  result: FeasibilityResult;
+  isDark: boolean;
+}
+
+type RatioChartTab = 'margins' | 'returns';
+
+function roundPctForChart(val: number | null): number | null {
+  if (val === null || !Number.isFinite(val)) return null;
+  return Number(val.toFixed(2));
+}
+
+function fmtRatioCell(val: number | null): string {
+  if (val === null || !Number.isFinite(val)) return '—';
+  return formatPercent(val, 1);
+}
+
+function sanitizeSlug(name: string): string {
+  const cleaned = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned || 'studi-kelayakan';
+}
+
+export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
+  state,
+  result,
+  isDark,
+}) => {
+  const [chartTab, setChartTab] = useState<RatioChartTab>('margins');
+
+  const report = useMemo(
+    () => computeAnnualFinancialRatios(state, result),
+    [state, result],
+  );
+
+  const chartData = useMemo(
+    () =>
+      report.yearlyRatios.map((row) => ({
+        name: `Thn ${row.yearIndex}`,
+        calendarYear: row.calendarYear,
+        'EBITDA Margin (%)': roundPctForChart(row.ebitdaMarginPct),
+        'EBIT Margin (%)': roundPctForChart(row.ebitMarginPct),
+        'Net Margin (%)': roundPctForChart(row.netMarginPct),
+        'Rasio Biaya / BOPO (%)': roundPctForChart(row.operatingRatioPct),
+        'ROIC (%)': roundPctForChart(row.roicPct),
+        'ROA (%)': roundPctForChart(row.roaPct),
+        'Return atas CapEx (%)': roundPctForChart(row.capexReturnPct),
+      })),
+    [report.yearlyRatios],
+  );
+
+  const hasOperationalData = report.yearlyRatios.some(
+    (r) => r.totalRevenue > 0 || r.cumulativeGrossInvestment > 0,
+  );
+
+  const handleExportRatiosCsv = () => {
+    if (report.yearlyRatios.length === 0) return;
+    const headers = [
+      'Tahun Ke',
+      'Tahun Kalender',
+      'EBITDA Margin (%)',
+      'EBIT Margin (%)',
+      'Net Profit Margin (%)',
+      'Rasio Biaya Ops / BOPO (%)',
+      'ROA (%)',
+      'ROIC (%)',
+      'Return atas Investasi Kumulatif (%)',
+      'Konversi Kas Operasional (%)',
+    ];
+    const fmtCsv = (v: number | null) =>
+      v !== null && Number.isFinite(v) ? v.toFixed(2) : '';
+    const rows = report.yearlyRatios.map((r) => [
+      r.yearIndex,
+      r.calendarYear,
+      fmtCsv(r.ebitdaMarginPct),
+      fmtCsv(r.ebitMarginPct),
+      fmtCsv(r.netMarginPct),
+      fmtCsv(r.operatingRatioPct),
+      fmtCsv(r.roaPct),
+      fmtCsv(r.roicPct),
+      fmtCsv(r.capexReturnPct),
+      fmtCsv(r.cashConversionPct),
+    ]);
+    const csv = [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${sanitizeSlug(state.general.projectName)}-rasio-keuangan.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const axisTickColor = isDark ? '#94a3b8' : '#64748b';
+  const gridStrokeColor = isDark ? '#2C2C2E' : '#e2e8f0';
+  const tooltipStyle = {
+    borderRadius: '12px',
+    border: isDark ? '1px solid rgba(255,255,255,0.14)' : '1px solid rgba(0,0,0,0.08)',
+    backgroundColor: isDark ? '#1C1C1E' : '#ffffff',
+    color: isDark ? '#f8fafc' : '#0f172a',
+    fontSize: '13px',
+  };
+
+  const { summary } = report;
+
+  return (
+    <section
+      data-testid="financial-ratios-section"
+      className="ios-surface p-5 sm:p-6 space-y-5 transition-colors"
+    >
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-[12px] bg-gradient-to-br from-[#0EA5E9] to-[#2563EB] text-white flex items-center justify-center shrink-0 shadow-xs">
+            <Activity className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h3 className="text-base sm:text-lg font-semibold text-[#1C1C1E] dark:text-white flex items-center">
+              Rasio Keuangan Tahunan (Tahun 1–{state.general.duration})
+              <InfoTooltip
+                term="Rasio Keuangan Tahunan"
+                description="Mengukur profitabilitas (EBITDA & Net Margin), efisiensi biaya operasional (BOPO), serta tingkat imbal hasil terhadap modal dan aset (ROA, ROIC) di setiap tahun operasi."
+              />
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              Pantau perkembangan margin laba, efisiensi biaya, dan produktivitas modal dari tahun ke tahun.
+            </p>
+          </div>
+        </div>
+
+        {hasOperationalData && (
+          <button
+            type="button"
+            onClick={handleExportRatiosCsv}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-[11px] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#64D2FF]" aria-hidden="true" />
+            <span>Ekspor CSV Rasio</span>
+          </button>
+        )}
+      </div>
+
+      {!hasOperationalData ? (
+        <div className="rounded-[16px] border border-dashed border-black/[0.12] dark:border-white/[0.14] px-4 py-8 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          Masukkan data pendapatan dan investasi terlebih dahulu untuk menampilkan tabel serta grafik rasio keuangan tahunan.
+        </div>
+      ) : (
+        <>
+          {/* 4 Summary Ratio Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 space-y-1">
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                Rata-Rata EBITDA Margin
+              </span>
+              <span
+                className={`block text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                  (summary.avgEbitdaMarginPct ?? 0) >= 0
+                    ? 'text-[#15803D] dark:text-[#30D158]'
+                    : 'text-[#C81E1E] dark:text-[#FF6961]'
+                }`}
+              >
+                {fmtRatioCell(summary.avgEbitdaMarginPct)}
+              </span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                EBIT Margin: {fmtRatioCell(summary.avgEbitMarginPct)}
+              </span>
+            </div>
+
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 space-y-1">
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                Rata-Rata Net Margin
+              </span>
+              <span
+                className={`block text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                  (summary.avgNetMarginPct ?? 0) >= 0
+                    ? 'text-[#0055B3] dark:text-[#64D2FF]'
+                    : 'text-[#C81E1E] dark:text-[#FF6961]'
+                }`}
+              >
+                {fmtRatioCell(summary.avgNetMarginPct)}
+              </span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                {summary.marginTrendDeltaPct !== null ? (
+                  <>
+                    {summary.marginTrendDeltaPct >= 0 ? (
+                      <TrendingUp className="w-3.5 h-3.5 text-[#15803D] dark:text-[#30D158]" aria-hidden="true" />
+                    ) : (
+                      <TrendingDown className="w-3.5 h-3.5 text-[#C81E1E] dark:text-[#FF6961]" aria-hidden="true" />
+                    )}
+                    <span className="font-mono tabular-nums">
+                      Tren {summary.marginTrendDeltaPct >= 0 ? '+' : ''}
+                      {formatPercent(summary.marginTrendDeltaPct, 1)} (Thn 1→{state.general.duration})
+                    </span>
+                  </>
+                ) : (
+                  <span>Setelah pajak & penyusutan</span>
+                )}
+              </span>
+            </div>
+
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 space-y-1">
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                Rasio Biaya (BOPO)
+              </span>
+              <span
+                className={`block text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                  summary.avgOperatingRatioPct !== null && summary.avgOperatingRatioPct < 85
+                    ? 'text-[#15803D] dark:text-[#30D158]'
+                    : summary.avgOperatingRatioPct !== null && summary.avgOperatingRatioPct < 100
+                    ? 'text-[#B45309] dark:text-[#FBBF24]'
+                    : 'text-[#C81E1E] dark:text-[#FF6961]'
+                }`}
+              >
+                {fmtRatioCell(summary.avgOperatingRatioPct)}
+              </span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                OpEx / Pendapatan (lebih rendah lebih baik)
+              </span>
+            </div>
+
+            <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 space-y-1">
+              <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                Rata-Rata ROIC
+              </span>
+              <span
+                className={`block text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                  (summary.avgRoicPct ?? 0) >= state.general.discountRate
+                    ? 'text-[#7E22CE] dark:text-[#D8B4FE]'
+                    : 'text-slate-900 dark:text-white'
+                }`}
+              >
+                {fmtRatioCell(summary.avgRoicPct)}
+              </span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 block font-mono tabular-nums">
+                ROA: {fmtRatioCell(summary.avgRoaPct)} · WACC {formatPercent(state.general.discountRate, 1)}
+              </span>
+            </div>
+          </div>
+
+          {/* Chart Switcher + Visualization */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 p-1 rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E]">
+                <button
+                  type="button"
+                  onClick={() => setChartTab('margins')}
+                  className={`px-3 py-1.5 rounded-[9px] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    chartTab === 'margins'
+                      ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                  }`}
+                >
+                  Tren Margin & Efisiensi (%)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartTab('returns')}
+                  className={`px-3 py-1.5 rounded-[9px] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    chartTab === 'returns'
+                      ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                  }`}
+                >
+                  Imbal Hasil Modal & Aset (%)
+                </button>
+              </div>
+
+              {summary.bestMarginYear && (
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  Puncak Net Margin: Thn {summary.bestMarginYear.yearIndex} (
+                  {summary.bestMarginYear.calendarYear}) sebesar{' '}
+                  <strong className="text-[#15803D] dark:text-[#30D158]">
+                    {formatPercent(summary.bestMarginYear.netMarginPct, 1)}
+                  </strong>
+                </span>
+              )}
+            </div>
+
+            <div className="h-[290px] w-full" data-testid="chart-financial-ratios">
+              <ResponsiveContainer width="100%" height="100%">
+                {chartTab === 'margins' ? (
+                  <LineChart
+                    data={chartData}
+                    margin={{ top: 10, right: 16, left: 4, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                    <YAxis
+                      tick={{ fontSize: 12, fill: axisTickColor }}
+                      width={58}
+                      tickFormatter={(val: number) => `${val}%`}
+                    />
+                    <RechartsTooltip
+                      formatter={(value) =>
+                        value !== null && value !== undefined
+                          ? formatPercent(Number(value), 1)
+                          : '—'
+                      }
+                      labelFormatter={(label, payload) => {
+                        const yr = payload?.[0]?.payload?.calendarYear;
+                        return yr ? `${label} (${yr})` : String(label);
+                      }}
+                      contentStyle={tooltipStyle}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <ReferenceLine y={0} stroke={isDark ? '#64748b' : '#94a3b8'} strokeDasharray="4 4" />
+                    <Line
+                      type="monotone"
+                      dataKey="EBITDA Margin (%)"
+                      stroke="#34C759"
+                      strokeWidth={2.5}
+                      dot={{ r: 3.5 }}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="Net Margin (%)"
+                      stroke="#007AFF"
+                      strokeWidth={2.5}
+                      dot={{ r: 3.5 }}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="Rasio Biaya / BOPO (%)"
+                      stroke="#FF9500"
+                      strokeWidth={2}
+                      strokeDasharray="5 3"
+                      dot={{ r: 3 }}
+                      isAnimationActive={false}
+                    />
+                  </LineChart>
+                ) : (
+                  <BarChart
+                    data={chartData}
+                    margin={{ top: 10, right: 16, left: 4, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                    <YAxis
+                      tick={{ fontSize: 12, fill: axisTickColor }}
+                      width={58}
+                      tickFormatter={(val: number) => `${val}%`}
+                    />
+                    <RechartsTooltip
+                      formatter={(value) =>
+                        value !== null && value !== undefined
+                          ? formatPercent(Number(value), 1)
+                          : '—'
+                      }
+                      labelFormatter={(label, payload) => {
+                        const yr = payload?.[0]?.payload?.calendarYear;
+                        return yr ? `${label} (${yr})` : String(label);
+                      }}
+                      contentStyle={tooltipStyle}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <ReferenceLine y={0} stroke={isDark ? '#64748b' : '#94a3b8'} strokeDasharray="4 4" />
+                    <ReferenceLine
+                      y={state.general.discountRate}
+                      stroke="#AF52DE"
+                      strokeDasharray="4 4"
+                      label={{
+                        value: `WACC ${formatPercent(state.general.discountRate, 1)}`,
+                        position: 'insideTopRight',
+                        fill: isDark ? '#D8B4FE' : '#7E22CE',
+                        fontSize: 11,
+                      }}
+                    />
+                    <Bar
+                      dataKey="ROIC (%)"
+                      fill="#7C3AED"
+                      radius={[5, 5, 0, 0]}
+                      isAnimationActive={false}
+                    />
+                    <Bar
+                      dataKey="ROA (%)"
+                      fill="#0EA5E9"
+                      radius={[5, 5, 0, 0]}
+                      isAnimationActive={false}
+                    />
+                    <Bar
+                      dataKey="Return atas CapEx (%)"
+                      fill="#10B981"
+                      radius={[5, 5, 0, 0]}
+                      isAnimationActive={false}
+                    />
+                  </BarChart>
+                )}
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Annual Ratios Table */}
+          <div className="overflow-x-auto rounded-[16px] border border-black/[0.06] dark:border-white/[0.08]">
+            <table className="w-full text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr className="bg-[#F5F5F7] dark:bg-[#2C2C2E] border-b border-black/[0.06] dark:border-white/[0.08]">
+                  <th className="sticky left-0 z-10 bg-[#F5F5F7] dark:bg-[#2C2C2E] py-2.5 px-3 text-left font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    Indikator Rasio
+                  </th>
+                  {report.yearlyRatios.map((r) => (
+                    <th
+                      key={r.yearIndex}
+                      className="py-2.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap font-mono tabular-nums"
+                    >
+                      <div>Thn {r.yearIndex}</div>
+                      <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                        {r.calendarYear}
+                      </div>
+                    </th>
+                  ))}
+                  <th className="py-2.5 px-3 text-right font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap font-mono tabular-nums bg-[#EFF6FF]/70 dark:bg-[#102033]">
+                    Rata-Rata
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-black/[0.05] dark:divide-white/[0.07]">
+                {/* EBITDA Margin */}
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <span className="inline-flex items-center">
+                      EBITDA Margin
+                      <InfoTooltip
+                        term="EBITDA Margin"
+                        description="Persentase laba operasional sebelum penyusutan dan pajak terhadap total pendapatan (EBITDA ÷ Pendapatan)."
+                      />
+                    </span>
+                  </td>
+                  {report.yearlyRatios.map((r) => (
+                    <td
+                      key={r.yearIndex}
+                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                        r.ebitdaMarginPct !== null && r.ebitdaMarginPct < 0
+                          ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                          : 'text-[#15803D] dark:text-[#30D158]'
+                      }`}
+                    >
+                      {fmtRatioCell(r.ebitdaMarginPct)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                    {fmtRatioCell(summary.avgEbitdaMarginPct)}
+                  </td>
+                </tr>
+
+                {/* EBIT Margin */}
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <span className="inline-flex items-center">
+                      EBIT (Operating) Margin
+                      <InfoTooltip
+                        term="EBIT Margin"
+                        description="Persentase laba usaha setelah penyusutan namun sebelum pajak terhadap total pendapatan ((EBITDA - Penyusutan) ÷ Pendapatan)."
+                      />
+                    </span>
+                  </td>
+                  {report.yearlyRatios.map((r) => (
+                    <td
+                      key={r.yearIndex}
+                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                        r.ebitMarginPct !== null && r.ebitMarginPct < 0
+                          ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                          : 'text-slate-800 dark:text-slate-200'
+                      }`}
+                    >
+                      {fmtRatioCell(r.ebitMarginPct)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                    {fmtRatioCell(summary.avgEbitMarginPct)}
+                  </td>
+                </tr>
+
+                {/* Net Profit Margin */}
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <span className="inline-flex items-center">
+                      Net Profit Margin
+                      <InfoTooltip
+                        term="Net Profit Margin"
+                        description="Persentase laba bersih akhir setelah penyusutan dan pajak penghasilan terhadap total pendapatan."
+                      />
+                    </span>
+                  </td>
+                  {report.yearlyRatios.map((r) => (
+                    <td
+                      key={r.yearIndex}
+                      className={`py-2.5 px-3 text-right font-semibold font-mono tabular-nums whitespace-nowrap ${
+                        r.netMarginPct !== null && r.netMarginPct < 0
+                          ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                          : 'text-[#0055B3] dark:text-[#64D2FF]'
+                      }`}
+                    >
+                      {fmtRatioCell(r.netMarginPct)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-[#0055B3] dark:text-[#64D2FF]">
+                    {fmtRatioCell(summary.avgNetMarginPct)}
+                  </td>
+                </tr>
+
+                {/* Operating Cost Ratio (BOPO) */}
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <span className="inline-flex items-center">
+                      Rasio Biaya Ops (BOPO)
+                      <InfoTooltip
+                        term="Rasio Biaya Operasional (BOPO)"
+                        description="Perbandingan total biaya operasional terhadap pendapatan. Nilai di bawah 100% menandakan operasi menghasilkan EBITDA positif; makin rendah makin efisien."
+                      />
+                    </span>
+                  </td>
+                  {report.yearlyRatios.map((r) => (
+                    <td
+                      key={r.yearIndex}
+                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                        r.operatingRatioPct !== null && r.operatingRatioPct >= 100
+                          ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {fmtRatioCell(r.operatingRatioPct)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                    {fmtRatioCell(summary.avgOperatingRatioPct)}
+                  </td>
+                </tr>
+
+                {/* ROIC */}
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <span className="inline-flex items-center">
+                      ROIC (Return on Invested Capital)
+                      <InfoTooltip
+                        term="ROIC"
+                        description="Imbal hasil laba operasi setelah pajak (NOPAT) dibagi rata-rata nilai buku modal & aset terinvestasi di tahun tersebut. Idealnya berada di atas WACC."
+                      />
+                    </span>
+                  </td>
+                  {report.yearlyRatios.map((r) => (
+                    <td
+                      key={r.yearIndex}
+                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                        r.roicPct !== null && r.roicPct < 0
+                          ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                          : r.roicPct !== null && r.roicPct >= state.general.discountRate
+                          ? 'text-[#7E22CE] dark:text-[#D8B4FE]'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {fmtRatioCell(r.roicPct)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                    {fmtRatioCell(summary.avgRoicPct)}
+                  </td>
+                </tr>
+
+                {/* ROA */}
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <span className="inline-flex items-center">
+                      ROA (Return on Net Assets)
+                      <InfoTooltip
+                        term="ROA"
+                        description="Laba bersih tahunan dibagi rata-rata nilai buku aset tetap & modal kerja yang aktif pada tahun berjalan."
+                      />
+                    </span>
+                  </td>
+                  {report.yearlyRatios.map((r) => (
+                    <td
+                      key={r.yearIndex}
+                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                        r.roaPct !== null && r.roaPct < 0
+                          ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {fmtRatioCell(r.roaPct)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                    {fmtRatioCell(summary.avgRoaPct)}
+                  </td>
+                </tr>
+
+                {/* Annual Return on Gross CapEx */}
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <span className="inline-flex items-center">
+                      Return atas Investasi Awal
+                      <InfoTooltip
+                        term="Return atas Investasi Awal"
+                        description="Laba bersih tahun berjalan dibagi total investasi & modal kerja bruto kumulatif hingga tahun tersebut (mengukur pengembalian atas modal awal tanpa efek penyusutan nilai buku)."
+                      />
+                    </span>
+                  </td>
+                  {report.yearlyRatios.map((r) => (
+                    <td
+                      key={r.yearIndex}
+                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                        r.capexReturnPct !== null && r.capexReturnPct < 0
+                          ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {fmtRatioCell(r.capexReturnPct)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                    {fmtRatioCell(summary.avgCapexReturnPct)}
+                  </td>
+                </tr>
+
+                {/* Cash Conversion */}
+                <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <span className="inline-flex items-center">
+                      Rasio Konversi Kas (OCF/EBITDA)
+                      <InfoTooltip
+                        term="Rasio Konversi Kas"
+                        description="Persentase EBITDA yang benar-benar berubah menjadi arus kas operasional bersih setelah pajak dan arus terminal."
+                      />
+                    </span>
+                  </td>
+                  {report.yearlyRatios.map((r) => (
+                    <td
+                      key={r.yearIndex}
+                      className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300"
+                    >
+                      {fmtRatioCell(r.cashConversionPct)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                    {fmtRatioCell(summary.avgCashConversionPct)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+};
