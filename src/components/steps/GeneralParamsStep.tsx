@@ -197,7 +197,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                     key={yr}
                     type="button"
                     onClick={() => onDurationChange(yr)}
-                    className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-[8px] text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
                       general.duration === yr
                         ? 'bg-[#007AFF] text-white'
                         : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
@@ -330,7 +330,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
             <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
               <SlidersHorizontal className="w-4 h-4 text-slate-400 group-hover:text-[#007AFF]" aria-hidden="true" />
               <span>Pengaturan Lanjutan (Pajak &amp; Multi-Mata Uang)</span>
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 font-kpi tabular-nums">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 font-kpi tabular-nums">
                 · Kurs {rateMode === 'manual' ? 'Manual' : 'Terkini'} · 1 USD = {formatRupiah(exchangeRates.USD)}
               </span>
             </span>
@@ -453,7 +453,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     Daftar Kurs Konversi ke Rupiah (1 Unit Mata Uang Asing = Rp)
                   </span>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
                     Digunakan di Langkah 2, 3, dan 4 untuk item bermata uang asing
                   </span>
                 </div>
@@ -470,7 +470,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                           <span>
                             {code} ({meta.symbol})
                           </span>
-                          <span className="font-normal text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          <span className="font-normal text-xs text-slate-500 dark:text-slate-400 truncate">
                             {meta.name}
                           </span>
                         </label>
@@ -629,7 +629,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                             Risiko #{idx + 1}
                           </span>
                           <span
-                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[riskItem.level]}`}
+                            className={`text-xs font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[riskItem.level]}`}
                           >
                             {riskItem.level}
                           </span>
@@ -647,7 +647,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
 
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                         <div className="md:col-span-5">
-                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                             Deskripsi Risiko
                           </label>
                           <input
@@ -662,7 +662,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                         </div>
 
                         <div className="md:col-span-2">
-                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                             Dampak
                           </label>
                           <select
@@ -681,7 +681,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                         </div>
 
                         <div className="md:col-span-5">
-                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                             Rencana Mitigasi
                           </label>
                           <input

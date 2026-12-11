@@ -221,7 +221,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
     border: isDark ? '1px solid rgba(255,255,255,0.14)' : '1px solid rgba(0,0,0,0.08)',
     backgroundColor: isDark ? '#1C1C1E' : '#ffffff',
     color: isDark ? '#f8fafc' : '#0f172a',
-    fontSize: '12px',
+    fontSize: '13px',
   };
 
   return (
@@ -263,7 +263,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
 
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <div className="min-w-0">
-                <h2 className="text-xl sm:text-[26px] leading-tight font-bold text-white truncate">
+                <h2 className="text-xl sm:text-3xl leading-tight font-bold text-white truncate">
                   {state.general.projectName.trim() || 'Laporan Kelayakan Proyek'}
                 </h2>
                 <p className="text-xs sm:text-sm text-white/90 mt-1.5 font-mono tabular-nums">
@@ -278,7 +278,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                   <button
                     type="button"
                     onClick={onOpenPitchView}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#1C1C1E]/80 backdrop-blur-md text-white text-xs font-semibold hover:bg-black/80 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#1C1C1E]/80 backdrop-blur-md text-white text-xs sm:text-sm font-semibold hover:bg-black/80 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Presentation className="w-4 h-4 text-[#64D2FF]" aria-hidden="true" />
                     <span>Presentasi</span>
@@ -287,7 +287,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadExcel}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white text-[#1C1C1E] text-xs font-semibold hover:bg-white/95 shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white text-[#1C1C1E] text-xs sm:text-sm font-semibold hover:bg-white/95 shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FileSpreadsheet className="w-4 h-4 text-[#15803D]" aria-hidden="true" />
                   <span>Kertas Kerja Excel</span>
@@ -295,7 +295,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <button
                   type="button"
                   onClick={() => exportToCsv(state, result)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white/95 text-[#1C1C1E] text-xs font-semibold hover:bg-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white/95 text-[#1C1C1E] text-xs sm:text-sm font-semibold hover:bg-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-[#007AFF]" aria-hidden="true" />
                   <span>Ekspor CSV</span>
@@ -303,7 +303,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadInfographicPdf}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#FFFBEB] text-[#92400E] text-xs font-semibold hover:bg-[#FEF3C7] shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#FFFBEB] text-[#92400E] text-xs sm:text-sm font-semibold hover:bg-[#FEF3C7] shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4 text-[#D97706]" aria-hidden="true" />
                   <span>Infografis PDF</span>
@@ -311,7 +311,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadPdf}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white/95 text-[#1C1C1E] text-xs font-semibold hover:bg-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white/95 text-[#1C1C1E] text-xs sm:text-sm font-semibold hover:bg-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FileText className="w-4 h-4 text-[#C81E1E]" aria-hidden="true" />
                   <span>Laporan PDF</span>
@@ -320,7 +320,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                   type="button"
                   onClick={handleBrowserPrint}
                   aria-label="Cetak halaman via dialog browser"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-black/30 backdrop-blur-md text-white text-xs font-semibold hover:bg-black/45 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-black/30 backdrop-blur-md text-white text-xs sm:text-sm font-semibold hover:bg-black/45 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Printer className="w-4 h-4" aria-hidden="true" />
                   <span>Cetak</span>
@@ -408,10 +408,10 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <IconComponent className="w-5 h-5" aria-hidden="true" />
               </div>
               <div className="min-w-0 flex-1">
-                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                <span className="block text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
                   {pillar.title}
                 </span>
-                <span className="block text-xs sm:text-sm font-bold font-mono tabular-nums text-[#1C1C1E] dark:text-white truncate mt-0.5">
+                <span className="block text-sm sm:text-base font-bold font-mono tabular-nums text-[#1C1C1E] dark:text-white truncate mt-0.5">
                   {pillar.metric}
                 </span>
               </div>
@@ -429,10 +429,10 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
         {/* Chart (a): Pendapatan vs Biaya per Tahun */}
         <div className="ios-surface p-5 sm:p-6 transition-colors">
           <div className="mb-4">
-            <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
+            <h3 className="text-base sm:text-lg font-semibold text-[#1C1C1E] dark:text-white">
               Pendapatan vs Biaya Operasional per Tahun
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               Perbandingan arus pendapatan tahunan, biaya operasional, dan laba bersih (Tahun 1–
               {state.general.duration}).
             </p>
@@ -441,10 +441,10 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={revenueVsCostData} margin={{ top: 10, right: 12, left: 10, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                <XAxis dataKey="name" tick={{ fontSize: 13, fill: axisTickColor }} />
                 <YAxis
-                  tick={{ fontSize: 11, fill: axisTickColor }}
-                  width={78}
+                  tick={{ fontSize: 12, fill: axisTickColor }}
+                  width={80}
                   tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
                 />
                 <RechartsTooltip
@@ -452,7 +452,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                   labelFormatter={(label) => `Periode ${label}`}
                   contentStyle={tooltipStyle}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '13px' }} />
                 <Bar
                   dataKey="Pendapatan"
                   fill="#34C759"
@@ -480,16 +480,16 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
         <div className="ios-surface p-5 sm:p-6 transition-colors">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white">
                 Arus Kas Kumulatif & Titik Payback
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                 Kurva pemulihan modal nominal dan terdiskonto (Present Value) dari Tahun 0 hingga Tahun{' '}
                 {state.general.duration}.
               </p>
             </div>
             {result.simplePayback.achieved && (
-              <span className="text-xs font-semibold text-[#15803D] dark:text-[#30D158] font-mono tabular-nums">
+              <span className="text-xs sm:text-sm font-semibold text-[#15803D] dark:text-[#30D158] font-mono tabular-nums">
                 Titik impas: {result.simplePayback.formatted}
               </span>
             )}
@@ -501,10 +501,10 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 margin={{ top: 10, right: 16, left: 10, bottom: 5 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                <XAxis dataKey="name" tick={{ fontSize: 13, fill: axisTickColor }} />
                 <YAxis
-                  tick={{ fontSize: 11, fill: axisTickColor }}
-                  width={78}
+                  tick={{ fontSize: 12, fill: axisTickColor }}
+                  width={80}
                   tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
                 />
                 <RechartsTooltip
@@ -512,7 +512,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                   labelFormatter={(label) => `Akhir ${label}`}
                   contentStyle={tooltipStyle}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '13px' }} />
                 <ReferenceLine y={0} stroke={isDark ? '#64748b' : '#94a3b8'} strokeDasharray="4 4" />
                 {simplePaybackChartLabel && (
                   <ReferenceLine
@@ -523,7 +523,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                       value: `Payback: ${result.simplePayback.formatted}`,
                       position: 'insideTopRight',
                       fill: isDark ? '#30D158' : '#15803D',
-                      fontSize: 11,
+                      fontSize: 12,
                     }}
                   />
                 )}
@@ -617,7 +617,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     key={preset}
                     type="button"
                     onClick={() => setRevenueDeltaPct(preset)}
-                    className={`flex-1 py-1 rounded-[9px] text-[11px] font-mono tabular-nums font-semibold transition-colors cursor-pointer ${
+                    className={`flex-1 py-1 rounded-[9px] text-xs font-mono tabular-nums font-semibold transition-colors cursor-pointer ${
                       revenueDeltaPct === preset
                         ? 'bg-[#34C759]/18 text-[#15803D] dark:bg-[#30D158]/25 dark:text-[#30D158]'
                         : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
@@ -654,7 +654,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     key={preset}
                     type="button"
                     onClick={() => setOpexDeltaPct(preset)}
-                    className={`flex-1 py-1 rounded-[9px] text-[11px] font-mono tabular-nums font-semibold transition-colors cursor-pointer ${
+                    className={`flex-1 py-1 rounded-[9px] text-xs font-mono tabular-nums font-semibold transition-colors cursor-pointer ${
                       opexDeltaPct === preset
                         ? 'bg-[#FF9500]/18 text-[#B45309] dark:bg-[#FF9F0A]/25 dark:text-[#FBBF24]'
                         : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
@@ -680,7 +680,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               <span className="mt-1 block text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
                 {formatRupiah(sensitivity.npv)}
               </span>
-              <span className="mt-1 block text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              <span className="mt-1 block text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
                 Selisih: {npvDelta >= 0 ? '+' : ''}
                 {formatRupiah(npvDelta)}
               </span>
@@ -701,7 +701,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                   ? formatPercent(sensitivity.irr.value)
                   : 'Tidak ditemukan'}
               </span>
-              <span className="mt-1 block text-[11px] text-slate-600 dark:text-slate-300">
+              <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">
                 WACC: {formatPercent(state.general.discountRate, 1)}
               </span>
             </div>
@@ -728,7 +728,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 )}
                 <span>{sensitivity.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</span>
               </span>
-              <span className="mt-1 block text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              <span className="mt-1 block text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
                 PI: {formatIndex(sensitivity.pi)}
               </span>
             </div>
@@ -821,7 +821,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                         </td>
                         <td className="py-2 px-3 text-center">
                           <span
-                            className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[item.level]}`}
+                            className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[item.level]}`}
                           >
                             {item.level}
                           </span>
@@ -843,17 +843,17 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       <div className="ios-surface p-5 sm:p-6 transition-colors">
         <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
+            <h3 className="text-base sm:text-lg font-semibold text-[#1C1C1E] dark:text-white">
               Tabel Proyeksi Arus Kas per Tahun
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               Rincian lengkap pendapatan per sumber, biaya per item, EBITDA, pajak, investasi, arus kas bersih, dan nilai sekarang (PV). Geser ke samping pada layar kecil.
             </p>
           </div>
         </div>
 
         <div className="overflow-x-auto border border-black/[0.06] dark:border-white/[0.1] rounded-2xl">
-          <table className="w-full border-collapse text-xs">
+          <table className="w-full border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
                 <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-3 text-left font-semibold whitespace-nowrap min-w-[230px] border-r border-slate-200 dark:border-white/[0.1]">
@@ -865,7 +865,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     className="py-2.5 px-3 text-right font-semibold whitespace-nowrap min-w-[135px]"
                   >
                     <div>Thn {cf.yearIndex}</div>
-                    <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                    <div className="text-xs font-normal text-slate-400 dark:text-slate-500">
                       {cf.calendarYear}
                     </div>
                   </th>

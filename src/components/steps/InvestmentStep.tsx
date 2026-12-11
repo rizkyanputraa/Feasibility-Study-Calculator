@@ -261,7 +261,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm sm:text-[15px] font-bold text-[#1C1C1E] dark:text-white truncate group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
+                        <span className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white truncate group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
                           {item.name.trim() || `Item Investasi #${idx + 1}`}
                         </span>
                         {itemErrors.length > 0 && (
@@ -271,7 +271,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                           />
                         )}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         {getInvestmentSummaryText(item)}
                       </p>
                     </div>
@@ -279,7 +279,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
 
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                     <div className="text-right">
-                      <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
                         Total Investasi
                       </span>
                       <span className="text-xs sm:text-sm font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
@@ -290,7 +290,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                         )}
                       </span>
                       {isForeign && (
-                        <span className="block text-[10px] font-kpi tabular-nums text-slate-500 dark:text-slate-400">
+                        <span className="block text-xs font-kpi tabular-nums text-slate-500 dark:text-slate-400">
                           ≈ {formatRupiah(itemTotal, { compact: true })}
                         </span>
                       )}
@@ -631,7 +631,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                 min={0}
                               />
                               {isForeign && (
-                                <p className="mt-1 text-[11px] font-kpi tabular-nums text-slate-500 dark:text-slate-400">
+                                <p className="mt-1 text-xs font-kpi tabular-nums text-slate-500 dark:text-slate-400">
                                   ≈ {formatRupiah(item.upfrontAmount * itemRateToIdr)} (1 {itemCurrency} = {formatRupiah(itemRateToIdr)})
                                 </p>
                               )}

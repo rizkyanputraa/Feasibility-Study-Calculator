@@ -136,7 +136,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     border: isDark ? '1px solid rgba(255,255,255,0.14)' : '1px solid rgba(0,0,0,0.08)',
     backgroundColor: isDark ? '#1C1C1E' : '#ffffff',
     color: isDark ? '#f8fafc' : '#0f172a',
-    fontSize: '12px',
+    fontSize: '13px',
   };
 
   return (
@@ -252,17 +252,17 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                               {project.state.general.projectName.trim() || 'Proyek Tanpa Nama'}
                             </h3>
                             {isActive && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#007AFF] text-white">
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md bg-[#007AFF] text-white">
                                 <Check className="w-3 h-3" aria-hidden="true" />
                                 <span>Aktif</span>
                               </span>
                             )}
                             <span
-                              className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                              className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md ${
                                 result.overallFeasible
                                   ? 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
                                   : 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]'
@@ -400,7 +400,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                 <>
                   {/* Side-by-side Comparison Table */}
                   <div className="overflow-x-auto border border-black/[0.06] dark:border-white/[0.1] rounded-2xl">
-                    <table className="w-full border-collapse text-xs" data-testid="project-compare-table">
+                    <table className="w-full border-collapse text-xs sm:text-sm" data-testid="project-compare-table">
                       <thead>
                         <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200">
                           <th className="py-2.5 px-3 text-left font-semibold whitespace-nowrap min-w-[160px]">
@@ -415,7 +415,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                                 {project.state.general.projectName.trim() || 'Proyek Tanpa Nama'}
                               </div>
                               {project.id === bestNpvId && (
-                                <span className="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
+                                <span className="inline-block mt-0.5 text-xs font-semibold px-1.5 py-0.5 rounded bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
                                   NPV Tertinggi
                                 </span>
                               )}
@@ -542,7 +542,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                           {comparedProjects.map(({ project, result }) => (
                             <td key={project.id} className="py-2 px-3 text-right whitespace-nowrap">
                               <span
-                                className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                                className={`inline-block text-xs font-bold px-2 py-0.5 rounded-md ${
                                   result.overallFeasible
                                     ? 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
                                     : 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]'
@@ -559,7 +559,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
                   {/* Bar Chart comparing NPV & Total Investment */}
                   <div className="rounded-2xl border border-black/[0.06] dark:border-white/[0.1] p-4 bg-[#F9F9FB] dark:bg-[#2C2C2E]/40">
-                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2">
+                    <p className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">
                       Perbandingan NPV vs Total Investasi Antar Proyek
                     </p>
                     <div className="h-[220px] w-full">
@@ -573,10 +573,10 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                             stroke={gridStrokeColor}
                             vertical={false}
                           />
-                          <XAxis dataKey="name" tick={{ fontSize: 11, fill: axisTickColor }} />
+                          <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
                           <YAxis
-                            tick={{ fontSize: 11, fill: axisTickColor }}
-                            width={76}
+                            tick={{ fontSize: 12, fill: axisTickColor }}
+                            width={82}
                             tickFormatter={(val: number) =>
                               formatRupiah(val, { compact: true })
                             }
@@ -586,7 +586,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                             formatter={(value) => formatRupiah(Number(value ?? 0))}
                             contentStyle={tooltipStyle}
                           />
-                          <Legend wrapperStyle={{ fontSize: '12px' }} />
+                          <Legend wrapperStyle={{ fontSize: '13px' }} />
                           <Bar
                             dataKey="NPV"
                             fill="#34C759"

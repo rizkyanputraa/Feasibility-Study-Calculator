@@ -415,10 +415,10 @@ export default function App() {
                   <TrendingUp className="w-4 h-4 sm:w-4.5 sm:h-4.5" aria-hidden="true" />
                 </span>
                 <span className="flex flex-col min-w-0">
-                  <span className="text-[14px] sm:text-[17px] font-bold tracking-tight text-[#1C1C1E] dark:text-white leading-tight truncate">
+                  <span className="text-sm sm:text-lg font-bold tracking-tight text-[#1C1C1E] dark:text-white leading-tight truncate">
                     Feasibility Study
                   </span>
-                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-tight hidden md:block">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 leading-tight hidden md:block">
                     Kalkulator Kelayakan Bisnis
                   </span>
                 </span>
@@ -433,13 +433,13 @@ export default function App() {
                 type="button"
                 onClick={() => setIsProjectsModalOpen(true)}
                 title="Kelola daftar proyek atau bandingkan proyek"
-                className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 min-h-[40px] rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-left transition-colors min-w-0 max-w-[200px] md:max-w-[260px] cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 min-h-[40px] rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-left transition-colors min-w-0 max-w-[220px] md:max-w-[290px] cursor-pointer"
               >
-                <FolderKanban className="w-3.5 h-3.5 text-[#5856D6] dark:text-[#A78BFA] shrink-0" aria-hidden="true" />
-                <span className="truncate text-[13px] font-semibold text-[#1C1C1E] dark:text-white">
+                <FolderKanban className="w-4 h-4 text-[#5856D6] dark:text-[#A78BFA] shrink-0" aria-hidden="true" />
+                <span className="truncate text-sm font-semibold text-[#1C1C1E] dark:text-white">
                   {state.general.projectName.trim() || 'Proyek Tanpa Nama'}
                 </span>
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                   ({workspace.projects.length})
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
@@ -453,9 +453,9 @@ export default function App() {
                 aria-label="Impor otomatis dari dokumen dengan AI"
                 title="Impor AI"
                 onClick={() => setIsAiImportOpen(true)}
-                className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 sm:min-h-[40px] rounded-[11px] sm:rounded-[12px] bg-[#5856D6]/10 dark:bg-[#5E5CE6]/22 text-[#4F46E5] dark:text-[#A78BFA] text-xs sm:text-[13px] font-semibold hover:bg-[#5856D6]/18 dark:hover:bg-[#5E5CE6]/32 active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 sm:min-h-[40px] rounded-[11px] sm:rounded-[12px] bg-[#5856D6]/10 dark:bg-[#5E5CE6]/22 text-[#4F46E5] dark:text-[#A78BFA] text-xs sm:text-sm font-semibold hover:bg-[#5856D6]/18 dark:hover:bg-[#5E5CE6]/32 active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">Impor AI</span>
               </button>
 
@@ -464,9 +464,9 @@ export default function App() {
                 aria-label="Simpan dan bagikan proyek"
                 title="Simpan & Bagikan"
                 onClick={() => setIsShareSaveOpen(true)}
-                className="inline-flex items-center justify-center gap-1.5 w-9 h-9 min-[410px]:w-auto min-[410px]:px-3 sm:px-3.5 sm:py-2 sm:min-h-[40px] rounded-[11px] sm:rounded-[12px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-xs sm:text-[13px] font-semibold hover:bg-[#0062CC] dark:hover:bg-[#0070E0] shadow-[0_2px_8px_rgba(0,122,255,0.22)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 w-9 h-9 min-[410px]:w-auto min-[410px]:px-3 sm:px-3.5 sm:py-2 sm:min-h-[40px] rounded-[11px] sm:rounded-[12px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-xs sm:text-sm font-semibold hover:bg-[#0062CC] dark:hover:bg-[#0070E0] shadow-[0_2px_8px_rgba(0,122,255,0.22)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">Simpan & Bagikan</span>
                 <span className="hidden min-[410px]:inline sm:hidden">Bagikan</span>
               </button>
@@ -478,7 +478,7 @@ export default function App() {
                   aria-label="Alat dan opsi lainnya"
                   aria-expanded={isMoreMenuOpen}
                   onClick={() => setIsMoreMenuOpen((prev) => !prev)}
-                  className={`inline-flex items-center justify-center gap-1 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 sm:min-h-[40px] sm:min-w-[40px] rounded-[11px] sm:rounded-[12px] text-xs sm:text-[13px] font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 sm:min-h-[40px] sm:min-w-[40px] rounded-[11px] sm:rounded-[12px] text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     isMoreMenuOpen
                       ? 'bg-[#E5E5EA] dark:bg-[#3A3A3C] text-[#1C1C1E] dark:text-white'
                       : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-700 dark:text-slate-200 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
@@ -500,7 +500,7 @@ export default function App() {
                       setIsMoreMenuOpen(false);
                       setIsPitchViewOpen(true);
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-[13px] font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
                   >
                     <Presentation className="w-4 h-4 text-[#007AFF] dark:text-[#64D2FF] shrink-0" aria-hidden="true" />
                     <span>Mode Presentasi (Pitch)</span>
@@ -510,7 +510,7 @@ export default function App() {
                     type="button"
                     role="menuitem"
                     onClick={handleOpenChartBuilder}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-[13px] font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
                   >
                     <BarChart3 className="w-4 h-4 text-[#0F766E] dark:text-[#64D2FF] shrink-0" aria-hidden="true" />
                     <span>Buat Grafik Kustom</span>
@@ -523,7 +523,7 @@ export default function App() {
                       handleLoadSample();
                       setIsMoreMenuOpen(false);
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-[13px] font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
                   >
                     <Database className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" aria-hidden="true" />
                     <span>Muat Contoh Data Proyek</span>
@@ -542,7 +542,7 @@ export default function App() {
                         handleReset();
                       }
                     }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-[13px] font-semibold transition-colors cursor-pointer ${
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                       confirmReset
                         ? 'bg-[#FF3B30] text-white'
                         : 'text-[#C81E1E] dark:text-[#FF6961] hover:bg-[#FF3B30]/10'
@@ -585,7 +585,7 @@ export default function App() {
                 {state.general.projectName.trim() || 'Proyek Tanpa Nama'}
               </span>
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
               <span>{workspace.projects.length} proyek</span>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
             </span>
@@ -630,7 +630,7 @@ export default function App() {
                     type="button"
                     aria-current={isActive ? 'step' : undefined}
                     onClick={() => setActiveStep(step.id)}
-                    className={`w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[42px] rounded-[12px] text-xs sm:text-[13px] font-semibold transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[42px] rounded-[12px] text-xs sm:text-sm font-semibold transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
                         ? 'bg-white dark:bg-[#2C2C2E] text-[#1C1C1E] dark:text-white shadow-[0_2px_8px_rgba(0,0,0,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
                         : 'text-slate-600 dark:text-slate-400 hover:text-[#1C1C1E] dark:hover:text-white'
@@ -647,7 +647,7 @@ export default function App() {
                       />
                     ) : (
                       <span
-                        className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold tabular-nums transition-colors ${
+                        className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold tabular-nums transition-colors ${
                           isActive
                             ? `${step.dotColor} text-white`
                             : isPassed && !hasStepError

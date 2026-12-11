@@ -39,7 +39,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
         {/* Left: Status & Active Project Context */}
         <div className="flex items-center gap-2.5 min-w-0">
           <span
-            className={`inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
               result.overallFeasible
                 ? 'text-[#15803D] dark:text-[#30D158]'
                 : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -56,7 +56,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
           <span className="text-slate-300 dark:text-slate-600 hidden sm:inline" aria-hidden="true">
             ·
           </span>
-          <span className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate max-w-[160px] md:max-w-[240px] hidden sm:inline">
+          <span className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 truncate max-w-[180px] md:max-w-[260px] hidden sm:inline">
             {projectName.trim() || 'Proyek Tanpa Nama'}
           </span>
         </div>
@@ -69,7 +69,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
             className="flex items-baseline gap-1.5 whitespace-nowrap shrink-0"
             title={`Net Present Value: ${formatDisplayCurrency(result.npv, displayCurrency, rateSource)} (Layak jika > 0)`}
           >
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
               NPV
               <InfoTooltip
                 term="Net Present Value (NPV)"
@@ -77,7 +77,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
               />
             </span>
             <span
-              className={`text-xs sm:text-[13px] font-bold font-kpi tabular-nums ${
+              className={`text-xs sm:text-sm font-bold font-kpi tabular-nums ${
                 result.isNpvFeasible
                   ? 'text-[#15803D] dark:text-[#30D158]'
                   : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -95,7 +95,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
             className="flex items-baseline gap-1.5 whitespace-nowrap shrink-0"
             title={`Internal Rate of Return (Target WACC ${formatPercent(discountRate, 1)})`}
           >
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
               IRR
               <InfoTooltip
                 term="Internal Rate of Return (IRR)"
@@ -103,7 +103,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
               />
             </span>
             <span
-              className={`text-xs sm:text-[13px] font-bold font-kpi tabular-nums ${
+              className={`text-xs sm:text-sm font-bold font-kpi tabular-nums ${
                 result.isIrrFeasible
                   ? 'text-[#15803D] dark:text-[#30D158]'
                   : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -121,7 +121,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
             className="flex items-baseline gap-1.5 whitespace-nowrap shrink-0"
             title={`Balik Modal Terdiskonto: ${result.discountedPayback.formatted}`}
           >
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
               Balik Modal
               <InfoTooltip
                 term="Payback Period (Balik Modal)"
@@ -129,7 +129,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
               />
             </span>
             <span
-              className={`text-xs sm:text-[13px] font-bold font-kpi tabular-nums ${
+              className={`text-xs sm:text-sm font-bold font-kpi tabular-nums ${
                 result.isPaybackFeasible
                   ? 'text-[#15803D] dark:text-[#30D158]'
                   : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -147,7 +147,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
             className="hidden sm:flex items-baseline gap-1.5 whitespace-nowrap shrink-0"
             title="Profitability Index (Layak jika > 1,00x)"
           >
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
               PI
               <InfoTooltip
                 term="Profitability Index (PI)"
@@ -155,7 +155,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
               />
             </span>
             <span
-              className={`text-xs sm:text-[13px] font-bold font-kpi tabular-nums ${
+              className={`text-xs sm:text-sm font-bold font-kpi tabular-nums ${
                 result.isPiFeasible
                   ? 'text-[#15803D] dark:text-[#30D158]'
                   : 'text-[#C81E1E] dark:text-[#FF6961]'

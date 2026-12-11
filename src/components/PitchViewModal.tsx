@@ -175,7 +175,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
     border: isDark ? '1px solid #38383A' : '1px solid rgba(0,0,0,0.08)',
     backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF',
     color: isDark ? '#F5F5F7' : '#1C1C1E',
-    fontSize: '12px',
+    fontSize: '13px',
   };
 
   const formatChartTick = (val: number) =>
@@ -201,7 +201,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
             <Presentation className="w-4.5 h-4.5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold text-[#007AFF] dark:text-[#64D2FF] uppercase tracking-wider">
+            <p className="text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] uppercase tracking-wider">
               Mode Presentasi · Slide {slideIdx + 1} dari {SLIDE_TITLES.length}
             </p>
             <h2 className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white truncate">
@@ -214,7 +214,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
           {/* Currency Selector */}
           <div className="flex items-center gap-2">
             {viewCurrency !== 'IDR' && (
-              <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400 font-kpi tabular-nums">
+              <span className="hidden md:inline text-xs text-slate-500 dark:text-slate-400 font-kpi tabular-nums">
                 1 {viewCurrency} = {formatRupiah(activeViewRate)}
               </span>
             )}
@@ -471,7 +471,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
                 <div className="rounded-[16px] bg-[#F5F5F7] dark:bg-[#2C2C2E] p-3.5">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
                     Total Pendapatan ({state.general.duration} Thn)
                   </span>
                   <span className="mt-1 block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#15803D] dark:text-[#30D158]">
@@ -479,7 +479,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
                   </span>
                 </div>
                 <div className="rounded-[16px] bg-[#F5F5F7] dark:bg-[#2C2C2E] p-3.5">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
                     Total Biaya Ops
                   </span>
                   <span className="mt-1 block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#C2410C] dark:text-[#FF9F0A]">
@@ -487,7 +487,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
                   </span>
                 </div>
                 <div className="rounded-[16px] bg-[#F5F5F7] dark:bg-[#2C2C2E] p-3.5">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
                     Total Laba Bersih
                   </span>
                   <span className="mt-1 block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
@@ -495,7 +495,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
                   </span>
                 </div>
                 <div className="rounded-[16px] bg-[#F5F5F7] dark:bg-[#2C2C2E] p-3.5">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
                     Margin Laba Bersih
                   </span>
                   <span className="mt-1 block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
@@ -508,13 +508,13 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={incomeChartData} margin={{ top: 10, right: 12, left: 8, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
-                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
-                    <YAxis tick={{ fontSize: 11, fill: axisTickColor }} width={76} tickFormatter={formatChartTick} />
+                    <XAxis dataKey="name" tick={{ fontSize: 13, fill: axisTickColor }} />
+                    <YAxis tick={{ fontSize: 12, fill: axisTickColor }} width={80} tickFormatter={formatChartTick} />
                     <RechartsTooltip
                       formatter={(val) => formatTooltipValue(Number(val ?? 0))}
                       contentStyle={tooltipStyle}
                     />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Legend wrapperStyle={{ fontSize: '13px' }} />
                     <Bar dataKey="Pendapatan" fill="#34C759" radius={[5, 5, 0, 0]} isAnimationActive={false} />
                     <Bar dataKey="Biaya" fill="#FF9500" radius={[5, 5, 0, 0]} isAnimationActive={false} />
                     <Bar dataKey="Laba Bersih" fill="#007AFF" radius={[5, 5, 0, 0]} isAnimationActive={false} />
@@ -546,13 +546,13 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
-                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
-                    <YAxis tick={{ fontSize: 11, fill: axisTickColor }} width={76} tickFormatter={formatChartTick} />
+                    <XAxis dataKey="name" tick={{ fontSize: 13, fill: axisTickColor }} />
+                    <YAxis tick={{ fontSize: 12, fill: axisTickColor }} width={80} tickFormatter={formatChartTick} />
                     <RechartsTooltip
                       formatter={(val) => formatTooltipValue(Number(val ?? 0))}
                       contentStyle={tooltipStyle}
                     />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Legend wrapperStyle={{ fontSize: '13px' }} />
                     <ReferenceLine y={0} stroke={isDark ? '#64748b' : '#94a3b8'} strokeDasharray="4 4" />
                     <Area
                       type="monotone"
@@ -586,11 +586,11 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#1C1C1E] dark:text-white">
+                      <span className="text-xs sm:text-sm font-bold text-[#1C1C1E] dark:text-white">
                         {config.label}
                       </span>
                       <span
-                        className={`text-[11px] font-bold ${
+                        className={`text-xs font-bold ${
                           sRes.overallFeasible
                             ? 'text-[#15803D] dark:text-[#30D158]'
                             : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -676,7 +676,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
                             </td>
                             <td className="py-2.5 px-4 text-center">
                               <span
-                                className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[risk.level]}`}
+                                className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[risk.level]}`}
                               >
                                 {risk.level}
                               </span>

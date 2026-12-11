@@ -398,7 +398,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm sm:text-[15px] font-bold text-[#1C1C1E] dark:text-white truncate group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
+                        <span className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white truncate group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
                           {item.name.trim() || `${itemNoun} #${itemIdx + 1}`}
                         </span>
                         {itemErrors.length > 0 && (
@@ -408,7 +408,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                           />
                         )}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         {getItemSummaryText(item)}
                       </p>
                     </div>
@@ -416,7 +416,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
 
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                     <div className="text-right">
-                      <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
                         Total {duration} Thn
                       </span>
                       <span className="text-xs sm:text-sm font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
@@ -427,7 +427,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                         )}
                       </span>
                       {isForeign && (
-                        <span className="block text-[10px] font-kpi tabular-nums text-slate-500 dark:text-slate-400">
+                        <span className="block text-xs font-kpi tabular-nums text-slate-500 dark:text-slate-400">
                           ≈ {formatRupiah(itemTotalIdr, { compact: true })}
                         </span>
                       )}
@@ -800,12 +800,12 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                     {/* Per-Year Horizontal Table */}
                     <div className="pt-2">
                       {duration > 5 && (
-                        <p className="text-[11px] text-slate-400 dark:text-slate-500 mb-1.5">
+                        <p className="text-xs text-slate-400 dark:text-slate-500 mb-1.5">
                           Geser tabel ke samping untuk mengisi tahun ke-1 hingga tahun ke-{duration}.
                         </p>
                       )}
                       <div className="overflow-x-auto pb-1">
-                        <table className="w-full border-collapse text-xs">
+                        <table className="w-full border-collapse text-xs sm:text-sm">
                           <thead>
                             <tr className="border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
                               <th className="py-2 pr-3 text-left font-medium whitespace-nowrap min-w-[145px]">
@@ -981,7 +981,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                                           itemCurrency,
                                         )}
                                       </span>
-                                      <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                      <span className="block text-xs font-normal text-slate-500 dark:text-slate-400">
                                         ≈ {formatRupiah(effIdr)}
                                       </span>
                                     </div>

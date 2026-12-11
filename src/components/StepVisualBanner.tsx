@@ -52,13 +52,13 @@ export const StepVisualBanner: React.FC<StepVisualBannerProps> = ({
     <div className="ios-surface px-5 py-4 sm:px-6 sm:py-5 transition-colors">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="min-w-0 max-w-2xl">
-          <p className={`text-xs font-semibold tracking-wide ${styles.kickerText}`}>
+          <p className={`text-xs sm:text-sm font-semibold tracking-wide ${styles.kickerText}`}>
             {kicker}
           </p>
-          <h2 className="text-lg sm:text-[22px] leading-snug font-bold text-[#1C1C1E] dark:text-white mt-0.5">
+          <h2 className="text-xl sm:text-2xl leading-snug font-bold text-[#1C1C1E] dark:text-white mt-0.5">
             {title}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
             {description}
           </p>
         </div>
@@ -67,10 +67,10 @@ export const StepVisualBanner: React.FC<StepVisualBannerProps> = ({
           <div className="flex flex-wrap sm:flex-nowrap items-center justify-between md:justify-end gap-4 pt-3 md:pt-0 border-t md:border-t-0 border-black/[0.06] dark:border-white/[0.08] shrink-0">
             {metricLabel && metricValue && (
               <div className="md:text-right">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
                   {metricLabel}
                 </span>
-                <span className={`text-sm sm:text-base font-bold font-kpi tabular-nums ${styles.metricAccent}`}>
+                <span className={`text-base sm:text-lg font-bold font-kpi tabular-nums ${styles.metricAccent}`}>
                   {metricValue}
                 </span>
               </div>

@@ -130,7 +130,7 @@ export const OpexStep: React.FC<OpexStepProps> = ({
 
           {showTablePreview && (
             <div className="overflow-x-auto border border-black/[0.06] dark:border-white/[0.08] rounded-xl">
-              <table className="w-full border-collapse text-xs">
+              <table className="w-full border-collapse text-xs sm:text-sm">
                 <thead>
                   <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
                     <th className="py-2 px-3 text-left font-medium whitespace-nowrap">

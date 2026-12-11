@@ -10,10 +10,29 @@
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-size: 16px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (min-width: 768px) {
+    html {
+      font-size: 17px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    html {
+      font-size: 18px;
+    }
+  }
+
+  @media (min-width: 1440px) {
+    html {
+      font-size: 19px;
+    }
   }
 
   h1, h2 {
@@ -127,6 +146,10 @@ input[type="range"].ios-slider::-moz-range-thumb {
   @page {
     size: landscape;
     margin: 10mm;
+  }
+
+  html {
+    font-size: 16px !important;
   }
 
   body {

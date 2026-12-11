@@ -114,7 +114,7 @@ export const CurrencyInput: React.FC<CurrencyInputProps> = ({
         } ${disabled ? 'bg-[#E5E5EA]/70 dark:bg-[#1C1C1E] text-slate-400 dark:text-slate-500 cursor-not-allowed' : ''}`}
       >
         {prefix && (
-          <span className="pl-3 pr-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 select-none shrink-0">
+          <span className="pl-3 pr-1.5 text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 select-none shrink-0">
             {prefix}
           </span>
         )}
@@ -130,12 +130,12 @@ export const CurrencyInput: React.FC<CurrencyInputProps> = ({
           onChange={handleChange}
           onBlur={handleBlur}
           placeholder="0"
-          className={`w-full min-w-0 py-2.5 text-sm font-mono tabular-nums font-medium text-right text-[#1C1C1E] dark:text-white bg-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
+          className={`w-full min-w-0 py-2.5 text-sm sm:text-base font-mono tabular-nums font-medium text-right text-[#1C1C1E] dark:text-white bg-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
             prefix ? 'pl-1' : 'pl-3'
           } ${suffix ? 'pr-1' : 'pr-3'}`}
         />
         {suffix && (
-          <span className="pr-3 pl-1 text-xs font-semibold text-slate-500 dark:text-slate-400 select-none shrink-0">
+          <span className="pr-3 pl-1 text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 select-none shrink-0">
             {suffix}
           </span>
         )}

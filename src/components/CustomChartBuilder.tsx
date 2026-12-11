@@ -116,7 +116,7 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
       border: isDark ? '1px solid #38383A' : '1px solid rgba(0,0,0,0.08)',
       backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF',
       color: isDark ? '#F5F5F7' : '#1C1C1E',
-      fontSize: '12px',
+      fontSize: '13px',
       boxShadow: isDark ? '0 8px 24px rgba(0,0,0,0.45)' : '0 8px 24px rgba(0,0,0,0.08)',
     }),
     [isDark],
@@ -187,7 +187,7 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
             />
             {config.showLegend && (
               <Legend
-                wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }}
+                wrapperStyle={{ fontSize: '13px', paddingTop: '6px' }}
                 iconType="circle"
               />
             )}
@@ -208,10 +208,10 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
             {config.showGrid && (
               <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
             )}
-            <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+            <XAxis dataKey="name" tick={{ fontSize: 13, fill: axisTickColor }} />
             <YAxis
-              tick={{ fontSize: 11, fill: axisTickColor }}
-              width={78}
+              tick={{ fontSize: 12, fill: axisTickColor }}
+              width={82}
               tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
             />
             <RechartsTooltip
@@ -219,7 +219,7 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
               labelFormatter={(label) => `Periode ${label}`}
               contentStyle={tooltipStyle}
             />
-            {config.showLegend && <Legend wrapperStyle={{ fontSize: '12px' }} />}
+            {config.showLegend && <Legend wrapperStyle={{ fontSize: '13px' }} />}
             {hasNegativeValues && (
               <ReferenceLine
                 y={0}
@@ -256,10 +256,10 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
             {config.showGrid && (
               <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
             )}
-            <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+            <XAxis dataKey="name" tick={{ fontSize: 13, fill: axisTickColor }} />
             <YAxis
-              tick={{ fontSize: 11, fill: axisTickColor }}
-              width={78}
+              tick={{ fontSize: 12, fill: axisTickColor }}
+              width={82}
               tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
             />
             <RechartsTooltip
@@ -267,7 +267,7 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
               labelFormatter={(label) => `Periode ${label}`}
               contentStyle={tooltipStyle}
             />
-            {config.showLegend && <Legend wrapperStyle={{ fontSize: '12px' }} />}
+            {config.showLegend && <Legend wrapperStyle={{ fontSize: '13px' }} />}
             {hasNegativeValues && (
               <ReferenceLine
                 y={0}
@@ -305,10 +305,10 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
           {config.showGrid && (
             <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
           )}
-          <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+          <XAxis dataKey="name" tick={{ fontSize: 13, fill: axisTickColor }} />
           <YAxis
-            tick={{ fontSize: 11, fill: axisTickColor }}
-            width={78}
+            tick={{ fontSize: 12, fill: axisTickColor }}
+            width={82}
             tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
           />
           <RechartsTooltip
@@ -316,7 +316,7 @@ const ChartVisualRenderer: React.FC<ChartVisualRendererProps> = ({
             labelFormatter={(label) => `Periode ${label}`}
             contentStyle={tooltipStyle}
           />
-          {config.showLegend && <Legend wrapperStyle={{ fontSize: '12px' }} />}
+          {config.showLegend && <Legend wrapperStyle={{ fontSize: '13px' }} />}
           {hasNegativeValues && (
             <ReferenceLine
               y={0}
@@ -378,10 +378,10 @@ const SavedChartCard: React.FC<SavedChartCardProps> = ({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white truncate">
+          <h4 className="text-sm sm:text-base font-semibold text-[#1C1C1E] dark:text-white truncate">
             {chart.title.trim() || 'Grafik Kustom'}
           </h4>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
             {CHART_TYPE_LABEL[chart.chartType]} · {chart.seriesKeys.length} seri
             {chart.includeYearZero ? ' · Termasuk Thn 0' : ''}
           </p>
@@ -393,7 +393,7 @@ const SavedChartCard: React.FC<SavedChartCardProps> = ({
             onClick={handleDownloadPng}
             title="Unduh gambar PNG"
             aria-label={`Unduh PNG ${chart.title}`}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] text-[11px] font-medium text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] text-xs font-medium text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {downloaded ? (
               <Check className="w-3.5 h-3.5 text-[#34C759]" aria-hidden="true" />
@@ -564,10 +564,10 @@ export const CustomChartBuilder: React.FC<CustomChartBuilderProps> = ({
             <BarChart2 className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white">
+            <h3 className="text-base sm:text-lg font-semibold text-[#1C1C1E] dark:text-white">
               Pembuat Grafik Kustom
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               Rancang grafik batang, bertumpuk, garis, area, atau donat dari pos pendapatan, biaya, investasi, dan arus kas Anda, lalu unduh sebagai PNG.
             </p>
           </div>
@@ -576,7 +576,7 @@ export const CustomChartBuilder: React.FC<CustomChartBuilderProps> = ({
         <button
           type="button"
           onClick={() => (isEditorOpen ? setIsEditorOpen(false) : handleOpenNew('cashflow_overview'))}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-xs sm:text-[13px] font-semibold hover:bg-[#0062CC] dark:hover:bg-[#0070E0] shadow-[0_2px_8px_rgba(0,122,255,0.2)] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-xs sm:text-sm font-semibold hover:bg-[#0062CC] dark:hover:bg-[#0070E0] shadow-[0_2px_8px_rgba(0,122,255,0.2)] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
         >
           {isEditorOpen ? (
             <>
@@ -657,7 +657,7 @@ export const CustomChartBuilder: React.FC<CustomChartBuilderProps> = ({
                         key={opt.type}
                         type="button"
                         onClick={() => setDraft((prev) => ({ ...prev, chartType: opt.type }))}
-                        className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-[9px] text-[11px] font-medium transition-all cursor-pointer ${
+                        className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-[9px] text-xs font-medium transition-all cursor-pointer ${
                           active
                             ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white shadow-xs'
                             : 'text-slate-600 dark:text-slate-300 hover:bg-[#F2F2F7] dark:hover:bg-[#2C2C2E]'
@@ -717,7 +717,7 @@ export const CustomChartBuilder: React.FC<CustomChartBuilderProps> = ({
                     <button
                       type="button"
                       onClick={() => setDraft((prev) => ({ ...prev, seriesKeys: [] }))}
-                      className="text-[11px] font-medium text-slate-500 hover:text-[#FF3B30] dark:text-slate-400 dark:hover:text-[#FF453A] cursor-pointer"
+                      className="text-xs font-medium text-slate-500 hover:text-[#FF3B30] dark:text-slate-400 dark:hover:text-[#FF453A] cursor-pointer"
                     >
                       Kosongkan
                     </button>
@@ -730,7 +730,7 @@ export const CustomChartBuilder: React.FC<CustomChartBuilderProps> = ({
                     if (groupItems.length === 0) return null;
                     return (
                       <div key={groupName}>
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">
+                        <span className="block text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">
                           {groupName}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
@@ -741,7 +741,7 @@ export const CustomChartBuilder: React.FC<CustomChartBuilderProps> = ({
                                 key={metric.key}
                                 type="button"
                                 onClick={() => handleToggleSeries(metric.key)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-[11px] font-medium border transition-colors cursor-pointer ${
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-xs font-medium border transition-colors cursor-pointer ${
                                   selected
                                     ? 'bg-[#007AFF] dark:bg-[#0A84FF] border-[#007AFF] dark:border-[#0A84FF] text-white'
                                     : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] border-transparent text-slate-700 dark:text-slate-200 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
@@ -806,13 +806,13 @@ export const CustomChartBuilder: React.FC<CustomChartBuilderProps> = ({
               <div className="rounded-[18px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#007AFF] dark:text-[#64D2FF] block">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[#007AFF] dark:text-[#64D2FF] block">
                       Pratinjau Langsung
                     </span>
                     <h4 className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white truncate">
                       {draft.title.trim() || 'Grafik Kustom'}
                     </h4>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                       {CHART_TYPE_LABEL[draft.chartType]} · {draft.seriesKeys.length} seri
                       {draft.includeYearZero ? ' · Tahun 0–' : ' · Tahun 1–'}
                       {state.general.duration}
@@ -895,10 +895,10 @@ export const CustomChartBuilder: React.FC<CustomChartBuilderProps> = ({
                   onClick={() => handleOpenNew(presetKey)}
                   className="text-left rounded-[14px] bg-white dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-3.5 hover:border-[#007AFF]/40 dark:hover:border-[#0A84FF]/50 transition-all group cursor-pointer"
                 >
-                  <span className="block text-xs font-semibold text-[#1C1C1E] dark:text-white group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF]">
+                  <span className="block text-xs sm:text-sm font-semibold text-[#1C1C1E] dark:text-white group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF]">
                     {meta.label}
                   </span>
-                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
+                  <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">
                     {meta.description}
                   </span>
                 </button>

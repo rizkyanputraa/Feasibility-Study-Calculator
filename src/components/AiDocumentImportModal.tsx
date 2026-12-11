@@ -273,15 +273,15 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                     </p>
 
                     <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#34C759]/12 text-[#15803D] dark:text-[#30D158] text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#34C759]/12 text-[#15803D] dark:text-[#30D158] text-xs font-medium">
                         <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
                         Excel / CSV
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FF3B30]/12 text-[#C81E1E] dark:text-[#FF6961] text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FF3B30]/12 text-[#C81E1E] dark:text-[#FF6961] text-xs font-medium">
                         <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                         PDF / Teks
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#AF52DE]/12 text-[#7E22CE] dark:text-[#C084FC] text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#AF52DE]/12 text-[#7E22CE] dark:text-[#C084FC] text-xs font-medium">
                         <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
                         Foto / Scan
                       </span>

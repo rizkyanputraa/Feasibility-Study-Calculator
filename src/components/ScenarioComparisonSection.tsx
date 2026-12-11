@@ -106,7 +106,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
     border: isDark ? '1px solid rgba(255,255,255,0.14)' : '1px solid rgba(0,0,0,0.08)',
     backgroundColor: isDark ? '#1C1C1E' : '#ffffff',
     color: isDark ? '#f8fafc' : '#0f172a',
-    fontSize: '12px',
+    fontSize: '13px',
   };
 
   return (
@@ -120,14 +120,14 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
             <GitCompare className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white flex items-center">
+            <h3 className="text-base sm:text-lg font-semibold text-[#1C1C1E] dark:text-white flex items-center">
               Perbandingan Skenario (Pesimis · Moderat · Optimis)
               <InfoTooltip
                 term="Analisis Tiga Skenario"
                 description="Membandingkan ketahanan finansial proyek sekaligus pada kondisi konservatif (Pesimis), dasar (Moderat), dan ekspansif (Optimis)."
               />
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               Bandingkan NPV, IRR, Payback Period, dan Profitability Index dalam tiga skenario bisnis sekaligus. Persentase perubahan bisa disesuaikan.
             </p>
           </div>
@@ -157,11 +157,11 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
               className={`rounded-[18px] border p-4 space-y-3 transition-colors ${style.cardTint}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className={`text-sm font-bold ${style.accentText}`}>
+                <span className={`text-sm sm:text-base font-bold ${style.accentText}`}>
                   {config.label}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 text-[11px] font-bold ${
+                  className={`inline-flex items-center gap-1 text-xs font-bold ${
                     sRes.overallFeasible
                       ? 'text-[#15803D] dark:text-[#30D158]'
                       : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -177,29 +177,29 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
               </div>
 
               <div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                <span className="text-xs text-slate-500 dark:text-slate-400 block">
                   Net Present Value (NPV)
                 </span>
-                <span className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
                   {formatRupiah(sRes.npv)}
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08] text-xs">
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08] text-xs sm:text-sm">
                 <div>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">IRR</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 block">IRR</span>
                   <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
                     {sRes.irr.value !== null ? formatPercent(sRes.irr.value, 1) : '—'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">PI</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 block">PI</span>
                   <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
                     {formatIndex(sRes.pi)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Payback</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 block">Payback</span>
                   <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white truncate block">
                     {sRes.simplePayback.achieved
                       ? `${sRes.simplePayback.years}t ${sRes.simplePayback.months}b`
@@ -213,7 +213,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                 <div>
                   <label
                     htmlFor={`scen-rev-${config.key}`}
-                    className="block text-[10px] font-medium text-slate-600 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
                   >
                     Pendapatan (%)
                   </label>
@@ -225,13 +225,13 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                     onChange={(e) =>
                       updateScenarioDelta(config.key, 'revenueDeltaPct', e.target.value)
                     }
-                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
+                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs sm:text-sm font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor={`scen-opex-${config.key}`}
-                    className="block text-[10px] font-medium text-slate-600 dark:text-slate-300 mb-1"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
                   >
                     Biaya Ops (%)
                   </label>
@@ -243,7 +243,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                     onChange={(e) =>
                       updateScenarioDelta(config.key, 'opexDeltaPct', e.target.value)
                     }
-                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
+                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs sm:text-sm font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
                   />
                 </div>
               </div>
@@ -255,7 +255,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
       {/* Comparison Table + Bar Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
         <div className="lg:col-span-7 overflow-x-auto border border-black/[0.06] dark:border-white/[0.1] rounded-2xl">
-          <table className="w-full border-collapse text-xs">
+          <table className="w-full border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
                 <th className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
@@ -363,7 +363,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                 {comparisons.map(({ config, result: sRes }) => (
                   <td key={config.key} className="py-2.5 px-3 text-right whitespace-nowrap">
                     <span
-                      className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                      className={`inline-block text-xs font-bold px-2 py-0.5 rounded-md ${
                         sRes.overallFeasible
                           ? 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]'
                           : 'bg-[#FF3B30]/15 text-[#C81E1E] dark:bg-[#FF453A]/20 dark:text-[#FF6961]'
@@ -379,17 +379,17 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
         </div>
 
         <div className="lg:col-span-5">
-          <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+          <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 mb-2">
             Grafik Perbandingan NPV Antar Skenario
           </p>
           <div className="h-[240px] w-full" data-testid="chart-scenario-npv">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 10, right: 12, left: 10, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStrokeColor} vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: axisTickColor }} />
+                <XAxis dataKey="name" tick={{ fontSize: 13, fill: axisTickColor }} />
                 <YAxis
-                  tick={{ fontSize: 11, fill: axisTickColor }}
-                  width={78}
+                  tick={{ fontSize: 12, fill: axisTickColor }}
+                  width={82}
                   tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
                 />
                 <ReferenceLine y={0} stroke={isDark ? '#64748b' : '#94a3b8'} />
