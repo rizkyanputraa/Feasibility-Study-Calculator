@@ -4,7 +4,11 @@ import type {
   RiskLevel,
   ScenarioComparisonItem,
 } from '../types/feasibility';
-import { calculateScenarioComparison, computeItemDepreciation } from './feasibilityEngine';
+import {
+  calculateScenarioComparison,
+  computeItemDepreciation,
+  getCurrencyMultiplier,
+} from './feasibilityEngine';
 
 export interface DriverShareItem {
   id: string;
@@ -171,7 +175,11 @@ export function computeExecutiveMetrics(
   const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
   const rawInvestments: Array<{ id: string; name: string; amount: number }> = state.investments.map(
     (inv, idx) => {
-      const sched = computeItemDepreciation(inv, duration);
+      const sched = computeItemDepreciation(
+        inv,
+        duration,
+        getCurrencyMultiplier(inv.currency, state.general),
+      );
       const total = sched.investmentOutflowByYear.reduce((s, v) => s + v, 0);
       return {
         id: inv.id,

@@ -25,13 +25,24 @@ import {
   FileSpreadsheet,
   FileText,
   Pencil,
+  Presentation,
+  Sparkles,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import type { FeasibilityResult, ProjectState } from '../types/feasibility';
+import type { CurrencyCode, FeasibilityResult, ProjectState } from '../types/feasibility';
 import { computeExecutiveMetrics } from '../utils/executiveMetrics';
-import { exportToExcel, exportToPdf } from '../utils/exportUtils';
-import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
+import {
+  CURRENCY_META,
+  SUPPORTED_CURRENCIES,
+  normalizeCurrencyCode,
+} from '../utils/currencies';
+import { exportInfographicToPdf, exportToExcel, exportToPdf } from '../utils/exportUtils';
+import {
+  formatDisplayCurrency,
+  formatIndex,
+  formatPercent,
+} from '../utils/formatters';
 
 interface ExecutiveDashboardProps {
   state: ProjectState;
@@ -39,6 +50,8 @@ interface ExecutiveDashboardProps {
   isDark: boolean;
   onNavigateStep: (step: number) => void;
   onOpenChartBuilder: () => void;
+  onOpenPitchView?: () => void;
+  onChangeDisplayCurrency?: (currency: CurrencyCode) => void;
 }
 
 type TrendChartMode = 'cashflow_curve' | 'income_vs_cost';
@@ -59,10 +72,20 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   isDark,
   onNavigateStep,
   onOpenChartBuilder,
+  onOpenPitchView,
+  onChangeDisplayCurrency,
 }) => {
   const [trendMode, setTrendMode] = useState<TrendChartMode>('cashflow_curve');
   const [driverTab, setDriverTab] = useState<DriverCategory>('revenue');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const displayCurrency: CurrencyCode = normalizeCurrencyCode(
+    state.general.displayCurrency,
+  );
+  const fmtMoney = (
+    amountInIdr: number,
+    options?: { compact?: boolean },
+  ): string =>
+    formatDisplayCurrency(amountInIdr, displayCurrency, state.general, options);
 
   const metrics = useMemo(
     () => computeExecutiveMetrics(state, result),
@@ -140,9 +163,23 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
     window.setTimeout(() => setExportNotice(null), 3500);
   };
 
-  const handleDownloadPdf = () => {
-    exportToPdf(state, result);
-    setExportNotice('Laporan eksekutif PDF diunduh.');
+  const handleDownloadPdf = async () => {
+    try {
+      await exportToPdf(state, result);
+      setExportNotice('Laporan eksekutif PDF diunduh.');
+    } catch {
+      setExportNotice('Gagal membuat file PDF. Silakan coba lagi.');
+    }
+    window.setTimeout(() => setExportNotice(null), 3500);
+  };
+
+  const handleDownloadInfographicPdf = async () => {
+    try {
+      await exportInfographicToPdf(state, result);
+      setExportNotice('Infografis PDF (2 halaman visual) diunduh.');
+    } catch {
+      setExportNotice('Gagal membuat Infografis PDF. Silakan coba lagi.');
+    }
     window.setTimeout(() => setExportNotice(null), 3500);
   };
 
@@ -193,7 +230,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-kpi tabular-nums">
-                  Modal {formatRupiah(result.totalInvestmentNominal, { compact: true })}
+                  Modal {fmtMoney(result.totalInvestmentNominal, { compact: true })}
                 </span>
               </div>
 
@@ -207,6 +244,34 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onChangeDisplayCurrency && (
+                <select
+                  aria-label="Mata uang ringkasan"
+                  value={displayCurrency}
+                  onChange={(e) => onChangeDisplayCurrency(e.target.value as CurrencyCode)}
+                  className="px-3 py-2 min-h-[40px] rounded-[12px] bg-black/25 backdrop-blur-md text-white text-xs font-bold border border-white/15 focus:outline-none focus:ring-2 focus:ring-white/40 cursor-pointer"
+                >
+                  {SUPPORTED_CURRENCIES.map((code) => (
+                    <option
+                      key={code}
+                      value={code}
+                      className="text-[#1C1C1E] bg-white dark:bg-[#1C1C1E] dark:text-white"
+                    >
+                      {CURRENCY_META[code].shortLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {onOpenPitchView && (
+                <button
+                  type="button"
+                  onClick={onOpenPitchView}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#1C1C1E]/80 backdrop-blur-md text-white text-xs font-semibold hover:bg-black/85 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Presentation className="w-4 h-4 text-[#64D2FF]" aria-hidden="true" />
+                  <span>Presentasi</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleDownloadExcel}
@@ -217,11 +282,19 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               </button>
               <button
                 type="button"
+                onClick={handleDownloadInfographicPdf}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#FFFBEB] text-[#92400E] text-xs font-semibold hover:bg-[#FEF3C7] shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-[#D97706]" aria-hidden="true" />
+                <span>Infografis PDF</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleDownloadPdf}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white/95 text-[#1C1C1E] text-xs font-semibold hover:bg-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileText className="w-4 h-4 text-[#C81E1E]" aria-hidden="true" />
-                <span>Unduh PDF</span>
+                <span>Laporan PDF</span>
               </button>
               <button
                 type="button"
@@ -299,10 +372,10 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           </div>
           <div className="relative z-10 mt-3.5">
             <p className="text-lg sm:text-[21px] font-bold font-kpi tabular-nums tracking-tight text-white truncate">
-              {formatRupiah(result.npv)}
+              {fmtMoney(result.npv)}
             </p>
             <p className="text-[11px] text-white/85 mt-1 font-kpi tabular-nums truncate">
-              PV Masuk {formatRupiah(result.pvOperatingInflow, { compact: true })}
+              PV Masuk {fmtMoney(result.pvOperatingInflow, { compact: true })}
             </p>
           </div>
         </div>
@@ -418,7 +491,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
             </p>
             <p className="text-[11px] text-white/85 mt-1 font-kpi tabular-nums truncate">
               {result.pi !== null
-                ? `${formatIndex(result.pi)} per Rp 1 investasi`
+                ? `${formatIndex(result.pi)} per 1 unit modal`
                 : 'Ambang batas > 1,00x'}
             </p>
           </div>
@@ -440,7 +513,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-kpi tabular-nums">
                 {trendMode === 'cashflow_curve'
                   ? `Tahun 0–${state.general.duration} · Titik Impas ${result.simplePayback.formatted}`
-                  : `Total Pendapatan ${formatRupiah(result.totalRevenueNominal, { compact: true })} · Laba ${formatRupiah(result.totalNetProfitNominal, { compact: true })}`}
+                  : `Total Pendapatan ${fmtMoney(result.totalRevenueNominal, { compact: true })} · Laba ${fmtMoney(result.totalNetProfitNominal, { compact: true })}`}
               </p>
             </div>
 
@@ -492,10 +565,10 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                   <YAxis
                     tick={{ fontSize: 11, fill: axisTickColor }}
                     width={76}
-                    tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+                    tickFormatter={(val: number) => fmtMoney(val, { compact: true })}
                   />
                   <RechartsTooltip
-                    formatter={(value) => formatRupiah(Number(value ?? 0))}
+                    formatter={(value) => fmtMoney(Number(value ?? 0))}
                     labelFormatter={(label) => `Periode ${label}`}
                     contentStyle={tooltipStyle}
                   />
@@ -559,10 +632,10 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                   <YAxis
                     tick={{ fontSize: 11, fill: axisTickColor }}
                     width={76}
-                    tickFormatter={(val: number) => formatRupiah(val, { compact: true })}
+                    tickFormatter={(val: number) => fmtMoney(val, { compact: true })}
                   />
                   <RechartsTooltip
-                    formatter={(value) => formatRupiah(Number(value ?? 0))}
+                    formatter={(value) => fmtMoney(Number(value ?? 0))}
                     labelFormatter={(label) => `Periode ${label}`}
                     contentStyle={tooltipStyle}
                   />
@@ -669,7 +742,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                   {formatPercent(metrics.roiPct, 1)}
                 </span>
                 <span className="block text-[11px] text-slate-500 dark:text-slate-400 font-kpi tabular-nums mt-0.5 truncate">
-                  Laba {formatRupiah(result.totalNetProfitNominal, { compact: true })}
+                  Laba {fmtMoney(result.totalNetProfitNominal, { compact: true })}
                 </span>
               </div>
             </div>
@@ -743,7 +816,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 Struktur Penggerak Utama
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-kpi tabular-nums">
-                Total: {formatRupiah(activeDriverTotal)}
+                Total: {fmtMoney(activeDriverTotal)}
               </p>
             </div>
 
@@ -825,7 +898,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                     <RechartsTooltip
                       formatter={(value, _name, props) => {
                         const pct = Number(props?.payload?.sharePct ?? 0).toFixed(1);
-                        return `${formatRupiah(Number(value ?? 0))} (${pct}%)`;
+                        return `${fmtMoney(Number(value ?? 0))} (${pct}%)`;
                       }}
                       contentStyle={tooltipStyle}
                     />
@@ -836,7 +909,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                     Total
                   </span>
                   <span className="text-xs font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white truncate max-w-[90px]">
-                    {formatRupiah(activeDriverTotal, { compact: true })}
+                    {fmtMoney(activeDriverTotal, { compact: true })}
                   </span>
                 </div>
               </div>
@@ -871,7 +944,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                           />
                         </div>
                         <span className="text-[11px] font-kpi tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                          {formatRupiah(item.amount, { compact: true })}
+                          {fmtMoney(item.amount, { compact: true })}
                         </span>
                       </div>
                     </div>
@@ -955,7 +1028,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                             : 'text-[#C81E1E] dark:text-[#FF6961]'
                         }`}
                       >
-                        {formatRupiah(sRes.npv, { compact: true })}
+                        {fmtMoney(sRes.npv, { compact: true })}
                       </span>
                       <span className="block text-[11px] font-kpi tabular-nums text-slate-600 dark:text-slate-300">
                         IRR {sRes.irr.value !== null ? formatPercent(sRes.irr.value, 1) : '—'}

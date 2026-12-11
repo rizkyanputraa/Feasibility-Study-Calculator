@@ -8,18 +8,30 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type {
+  CurrencyCode,
   EscalationMode,
+  ForeignCurrencyCode,
   ItemInputMode,
   OperatingLineItem,
   UnitFrequency,
 } from '../types/feasibility';
-import { computeEscalatedSeries, resizeNumberArray } from '../utils/feasibilityEngine';
+import {
+  computeEscalatedSeries,
+  getCurrencyMultiplier,
+  resizeNumberArray,
+} from '../utils/feasibilityEngine';
+import {
+  CURRENCY_META,
+  SUPPORTED_CURRENCIES,
+  normalizeCurrencyCode,
+  resolveCurrencyRateToIdr,
+} from '../utils/currencies';
 import {
   computeOperatingValuesFromUnits,
   getFrequencyMultiplier,
   getFrequencyShortLabel,
 } from '../utils/unitPricing';
-import { formatPercent, formatRupiah } from '../utils/formatters';
+import { formatCurrency, formatPercent, formatRupiah } from '../utils/formatters';
 import { CurrencyInput } from './CurrencyInput';
 import { IOSSwitch } from './IOSSwitch';
 import { StepVisualBanner, type BannerTheme } from './StepVisualBanner';
@@ -44,12 +56,21 @@ interface OperatingItemsEditorProps {
   middleSection?: React.ReactNode;
   unitPriceLabel?: string;
   unitPlaceholder?: string;
+  usdToIdrRate?: number;
+  exchangeRates?: Partial<Record<ForeignCurrencyCode, number>>;
 }
 
 function getItemSummaryText(item: OperatingLineItem): string {
+  const itemCurrency = normalizeCurrencyCode(item.currency);
+  const meta = CURRENCY_META[itemCurrency];
+  const isForeign = itemCurrency !== 'IDR';
   const modeLabel =
     item.inputMode === 'unit_price'
-      ? `Volume × Harga (${formatRupiah(item.unitPrice ?? 0, { compact: true })}/${item.unitLabel?.trim() || 'unit'})`
+      ? `Volume × Harga (${formatCurrency(item.unitPrice ?? 0, itemCurrency, {
+          compact: true,
+        })}/${item.unitLabel?.trim() || 'unit'})`
+      : isForeign
+      ? `Input dalam ${itemCurrency} (${meta.symbol})`
       : 'Nominal langsung';
 
   const escLabel =
@@ -59,7 +80,7 @@ function getItemSummaryText(item: OperatingLineItem): string {
       ? 'Kenaikan khusus'
       : 'Tanpa kenaikan';
 
-  return `${modeLabel} · ${escLabel}`;
+  return `${isForeign ? `${itemCurrency} · ` : ''}${modeLabel} · ${escLabel}`;
 }
 
 export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
@@ -82,7 +103,10 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
   middleSection,
   unitPriceLabel = 'Harga Satuan (Rp)',
   unitPlaceholder = 'unit, paket, orang',
+  usdToIdrRate,
+  exchangeRates,
 }) => {
+  const rateSource = { usdToIdrRate, exchangeRates };
   // Expand the first item initially so new users immediately see how to fill values,
   // while keeping additional items neatly collapsed until opened.
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
@@ -194,7 +218,17 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
     window.setTimeout(() => setGlobalAppliedMessage(''), 4000);
   };
 
-  const escalatedPerItem = items.map((item) => computeEscalatedSeries(item, duration));
+  const escalatedPerItem = items.map((item) =>
+    computeEscalatedSeries(
+      item,
+      duration,
+      1,
+      getCurrencyMultiplier(item.currency, rateSource),
+    ),
+  );
+  const escalatedRawPerItem = items.map((item) =>
+    computeEscalatedSeries(item, duration, 1, 1),
+  );
   const additionalTotal = additionalYearlyCosts
     ? additionalYearlyCosts.reduce((sum, v) => sum + (v ?? 0), 0)
     : 0;
@@ -335,7 +369,13 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
         <div className="space-y-3">
           {items.map((item, itemIdx) => {
             const effectiveSeries = escalatedPerItem[itemIdx] ?? [];
-            const itemTotal = effectiveSeries.reduce((sum, v) => sum + v, 0);
+            const effectiveRawSeries = escalatedRawPerItem[itemIdx] ?? [];
+            const itemTotalIdr = effectiveSeries.reduce((sum, v) => sum + v, 0);
+            const itemTotalRaw = effectiveRawSeries.reduce((sum, v) => sum + v, 0);
+            const itemCurrency = normalizeCurrencyCode(item.currency);
+            const isForeign = itemCurrency !== 'IDR';
+            const itemMeta = CURRENCY_META[itemCurrency];
+            const effectiveRateToIdr = resolveCurrencyRateToIdr(itemCurrency, rateSource);
             const itemErrors = errors[item.id] ?? [];
             const expanded = isItemExpanded(item);
 
@@ -380,8 +420,17 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                         Total {duration} Thn
                       </span>
                       <span className="text-xs sm:text-sm font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
-                        {formatRupiah(itemTotal, { compact: true })}
+                        {formatCurrency(
+                          isForeign ? itemTotalRaw : itemTotalIdr,
+                          itemCurrency,
+                          { compact: true },
+                        )}
                       </span>
+                      {isForeign && (
+                        <span className="block text-[10px] font-kpi tabular-nums text-slate-500 dark:text-slate-400">
+                          ≈ {formatRupiah(itemTotalIdr, { compact: true })}
+                        </span>
+                      )}
                     </div>
 
                     <button
@@ -422,25 +471,54 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                       </div>
                     )}
 
-                    {/* Row 1: Name + Quick Fill */}
-                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                      <div className="flex-1 max-w-md">
-                        <label
-                          htmlFor={`item-name-${item.id}`}
-                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
-                        >
-                          Nama {itemNoun}
-                        </label>
-                        <input
-                          id={`item-name-${item.id}`}
-                          type="text"
-                          value={item.name}
-                          onChange={(e) =>
-                            updateItem(item.id, (prev) => ({ ...prev, name: e.target.value }))
-                          }
-                          placeholder={`Contoh: ${defaultNewName}`}
-                          className="w-full rounded-[12px] border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2 min-h-[42px] text-sm font-semibold text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all"
-                        />
+                    {/* Row 1: Name + Currency + Quick Fill */}
+                    <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+                      <div className="flex flex-col sm:flex-row sm:items-end gap-3 flex-1">
+                        <div className="flex-1 max-w-md">
+                          <label
+                            htmlFor={`item-name-${item.id}`}
+                            className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                          >
+                            Nama {itemNoun}
+                          </label>
+                          <input
+                            id={`item-name-${item.id}`}
+                            type="text"
+                            value={item.name}
+                            onChange={(e) =>
+                              updateItem(item.id, (prev) => ({ ...prev, name: e.target.value }))
+                            }
+                            placeholder={`Contoh: ${defaultNewName}`}
+                            className="w-full rounded-[12px] border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] focus:bg-white dark:focus:bg-[#3A3A3C] px-3.5 py-2 min-h-[42px] text-sm font-semibold text-[#1C1C1E] dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`item-currency-${item.id}`}
+                            className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                          >
+                            Mata Uang
+                          </label>
+                          <select
+                            id={`item-currency-${item.id}`}
+                            aria-label={`Mata uang ${item.name || itemNoun}`}
+                            value={itemCurrency}
+                            onChange={(e) =>
+                              updateItem(item.id, (prev) => ({
+                                ...prev,
+                                currency: e.target.value as CurrencyCode,
+                              }))
+                            }
+                            className="rounded-[12px] border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3 py-2 min-h-[42px] text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-colors cursor-pointer"
+                          >
+                            {SUPPORTED_CURRENCIES.map((code) => (
+                              <option key={code} value={code}>
+                                {CURRENCY_META[code].shortLabel}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
 
                       <button
@@ -454,6 +532,12 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                       </button>
                     </div>
 
+                    {isForeign && (
+                      <p className="text-xs text-[#007AFF] dark:text-[#64D2FF] font-medium">
+                        Input menggunakan {itemMeta.name} ({itemMeta.symbol}) · Otomatis dikonversi ke Rupiah dengan kurs 1 {itemCurrency} = {formatRupiah(effectiveRateToIdr)}.
+                      </p>
+                    )}
+
                     {/* Row 2: Input Mode & Escalation Controls */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-4 border-t border-black/[0.05] dark:border-white/[0.06]">
                       {/* Input Method */}
@@ -464,7 +548,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                         <div className="inline-flex items-center gap-1 p-1 bg-[#F2F2F7] dark:bg-[#2C2C2E] rounded-[12px]">
                           {(
                             [
-                              { id: 'direct', label: 'Nominal Langsung (Rp)' },
+                              { id: 'direct', label: `Nominal Langsung (${itemMeta.symbol})` },
                               { id: 'unit_price', label: 'Volume × Harga Satuan' },
                             ] as { id: ItemInputMode; label: string }[]
                           ).map((mode) => {
@@ -597,7 +681,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                             htmlFor={`unit-price-${item.id}`}
                             className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
                           >
-                            {unitPriceLabel}
+                            {isForeign ? unitPriceLabel.replace('(Rp)', `(${itemCurrency})`) : unitPriceLabel}
                           </label>
                           <CurrencyInput
                             id={`unit-price-${item.id}`}
@@ -623,6 +707,8 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                               })
                             }
                             ariaLabel={`${unitPriceLabel} ${item.name}`}
+                            prefix={itemMeta.symbol}
+                            allowDecimal={isForeign}
                             min={0}
                           />
                         </div>
@@ -793,7 +879,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                                       key={idx}
                                       className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200 whitespace-nowrap"
                                     >
-                                      {formatRupiah(item.yearlyValues[idx] ?? 0)}
+                                      {formatCurrency(item.yearlyValues[idx] ?? 0, itemCurrency)}
                                     </td>
                                   ))}
                                 </tr>
@@ -801,7 +887,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                             ) : (
                               <tr>
                                 <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                                  Nilai Dasar (Rp)
+                                  {`Nilai Dasar (${itemMeta.symbol})`}
                                 </td>
                                 {Array.from({ length: duration }, (_, idx) => {
                                   const val = item.yearlyValues[idx] ?? 0;
@@ -830,6 +916,8 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                                           })
                                         }
                                         ariaLabel={`${item.name} Tahun ${idx + 1}`}
+                                        prefix={itemMeta.symbol}
+                                        allowDecimal={isForeign}
                                         min={0}
                                       />
                                     </td>
@@ -878,14 +966,28 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
 
                             <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
                               <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
-                                Nilai Efektif Akhir
+                                {isForeign ? 'Efektif (Setara Rp)' : 'Nilai Efektif Akhir'}
                               </td>
-                              {effectiveSeries.map((eff, idx) => (
+                              {effectiveSeries.map((effIdr, idx) => (
                                 <td
                                   key={idx}
                                   className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
                                 >
-                                  {formatRupiah(eff)}
+                                  {isForeign ? (
+                                    <div>
+                                      <span>
+                                        {formatCurrency(
+                                          effectiveRawSeries[idx] ?? 0,
+                                          itemCurrency,
+                                        )}
+                                      </span>
+                                      <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                        ≈ {formatRupiah(effIdr)}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    formatRupiah(effIdr)
+                                  )}
                                 </td>
                               ))}
                             </tr>

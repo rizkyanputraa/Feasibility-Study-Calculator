@@ -6,14 +6,30 @@ export type ItemInputMode = 'direct' | 'unit_price';
 
 export type UnitFrequency = 'yearly' | 'monthly' | 'daily';
 
+export type ForeignCurrencyCode =
+  | 'USD'
+  | 'EUR'
+  | 'SGD'
+  | 'GBP'
+  | 'JPY'
+  | 'AUD'
+  | 'CNY'
+  | 'MYR';
+
+export type CurrencyCode = 'IDR' | ForeignCurrencyCode;
+
+export type ExchangeRateMode = 'auto' | 'manual';
+
 export interface OperatingLineItem {
   id: string;
   name: string;
-  /** Optional input mode: direct nominal Rp or Volume × Harga Satuan */
+  /** Optional item currency ('IDR' default or major foreign currency) */
+  currency?: CurrencyCode;
+  /** Optional input mode: direct nominal or Volume × Harga Satuan */
   inputMode?: ItemInputMode;
   /** Unit label when inputMode === 'unit_price' (e.g., 'cup', 'unit', 'paket') */
   unitLabel?: string;
-  /** Unit price/cost in Rp when inputMode === 'unit_price' */
+  /** Unit price/cost in item currency when inputMode === 'unit_price' */
   unitPrice?: number;
   /** Volume frequency multiplier: yearly (x1), monthly (x12), daily (x365) */
   unitFrequency?: UnitFrequency;
@@ -35,11 +51,13 @@ export interface OperatingLineItem {
 export interface InvestmentItem {
   id: string;
   name: string;
-  /** Optional input mode: direct nominal Rp or Jumlah Unit × Harga Satuan */
+  /** Optional item currency ('IDR' default or major foreign currency) */
+  currency?: CurrencyCode;
+  /** Optional input mode: direct nominal or Jumlah Unit × Harga Satuan */
   inputMode?: ItemInputMode;
   /** Unit label when inputMode === 'unit_price' (e.g., 'unit', 'mesin', 'm²') */
   unitLabel?: string;
-  /** Unit price in Rp when inputMode === 'unit_price' */
+  /** Unit price in item currency when inputMode === 'unit_price' */
   unitPrice?: number;
   /** Number of units for upfront investment (Year 0) */
   upfrontQuantity?: number;
@@ -69,6 +87,18 @@ export interface GeneralParams {
   returnWorkingCapital: boolean;
   enableRevenueSharing?: boolean;
   revenueSharingRate?: number; // percentage of total gross revenue (0..100)
+  /** Exchange rate: 1 USD in IDR (kept synchronized with exchangeRates.USD) */
+  usdToIdrRate?: number;
+  /** Exchange rates: 1 unit of foreign currency in IDR */
+  exchangeRates?: Partial<Record<ForeignCurrencyCode, number>>;
+  /** Whether exchange rates sync automatically from live market data or use manual input */
+  exchangeRateMode?: ExchangeRateMode;
+  /** ISO timestamp of last live exchange-rate sync */
+  exchangeRatesUpdatedAt?: string;
+  /** Provider name of last exchange-rate sync */
+  exchangeRatesSource?: string;
+  /** Optional summary display currency */
+  displayCurrency?: CurrencyCode;
 }
 
 export type RiskLevel = 'Rendah' | 'Sedang' | 'Tinggi';

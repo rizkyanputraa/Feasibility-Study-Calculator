@@ -12,6 +12,7 @@ import {
   computeItemDepreciation,
   resizeNumberArray,
 } from './feasibilityEngine.ts';
+import { normalizeCurrencyCode, resolveCurrencyRateToIdr } from './currencies.ts';
 import {
   getFrequencyMultiplier,
   getFrequencyShortLabel,
@@ -3059,12 +3060,52 @@ function buildScenarioAndSensitivitySheet(
   return sb.finalize([26, 20, 20, 22, 22, 22, 16, 14, 22, 20], undefined, false);
 }
 
+function toIdrOperatingItem(
+  item: OperatingLineItem,
+  general: ProjectState['general'],
+): OperatingLineItem {
+  const code = normalizeCurrencyCode(item.currency);
+  if (code === 'IDR') return item;
+  const mult = resolveCurrencyRateToIdr(code, general);
+  return {
+    ...item,
+    currency: 'IDR',
+    name: `${item.name || 'Item'} (${code} @ Rp ${mult.toLocaleString('id-ID')})`,
+    unitPrice: item.unitPrice !== undefined ? Math.round(item.unitPrice * mult) : undefined,
+    yearlyValues: item.yearlyValues.map((v) => (Number.isFinite(v) ? v * mult : 0)),
+  };
+}
+
+function toIdrInvestmentItem(
+  item: InvestmentItem,
+  general: ProjectState['general'],
+): InvestmentItem {
+  const code = normalizeCurrencyCode(item.currency);
+  if (code === 'IDR') return item;
+  const mult = resolveCurrencyRateToIdr(code, general);
+  return {
+    ...item,
+    currency: 'IDR',
+    name: `${item.name || 'Investasi'} (${code} @ Rp ${mult.toLocaleString('id-ID')})`,
+    unitPrice: item.unitPrice !== undefined ? Math.round(item.unitPrice * mult) : undefined,
+    upfrontAmount: item.upfrontAmount * mult,
+    stagedAmounts: item.stagedAmounts.map((v) => (Number.isFinite(v) ? v * mult : 0)),
+    salvageValue: item.salvageValue * mult,
+  };
+}
+
 export function buildFeasibilityExcelWorkbook(
   state: ProjectState,
   result: FeasibilityResult,
 ): ExcelJS.Workbook {
   const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
   const baseYear = Math.round(state.general.baseYear || new Date().getFullYear());
+  const idrState: ProjectState = {
+    ...state,
+    revenues: state.revenues.map((r) => toIdrOperatingItem(r, state.general)),
+    investments: state.investments.map((inv) => toIdrInvestmentItem(inv, state.general)),
+    opex: state.opex.map((o) => toIdrOperatingItem(o, state.general)),
+  };
 
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Feasibility Study Calculator';
@@ -3085,31 +3126,31 @@ export function buildFeasibilityExcelWorkbook(
     sheetName: SHEET_REVENUE,
     theme: THEMES.revenue,
     bannerTitle: 'KERTAS KERJA RINCIAN PENDAPATAN PROYEK',
-    bannerSubtitle: `Proyek: ${state.general.projectName || 'Tanpa Nama'} · Proyeksi Pendapatan Tahun 1 s.d. Tahun ${duration} (${baseYear + 1}–${baseYear + duration})`,
+    bannerSubtitle: `Proyek: ${idrState.general.projectName || 'Tanpa Nama'} · Proyeksi Pendapatan Tahun 1 s.d. Tahun ${duration} (${baseYear + 1}–${baseYear + duration})`,
     sectionATitle: 'A. Daftar Sumber Pendapatan, Harga Satuan & Mode Eskalasi',
     sectionBTitle: 'B. Kertas Kerja Proyeksi Pendapatan per Tahun (Dengan Rumus Eskalasi)',
     itemNoun: 'Sumber Pendapatan',
     unitPriceHeader: 'Harga Jual Satuan (Rp)',
     totalLabel: 'TOTAL PENDAPATAN KOTOR PER TAHUN',
-    items: state.revenues,
+    items: idrState.revenues,
     duration,
     baseYear,
   });
 
-  const invMeta = buildInvestmentSheet(wb, state, result);
+  const invMeta = buildInvestmentSheet(wb, idrState, result);
 
   const opexMeta = buildOperatingScheduleSheet({
     wb,
     sheetName: SHEET_OPEX,
     theme: THEMES.opex,
     bannerTitle: 'KERTAS KERJA RINCIAN BIAYA OPERASIONAL (OPEX)',
-    bannerSubtitle: `Proyek: ${state.general.projectName || 'Tanpa Nama'} · Proyeksi Biaya Operasional Tahun 1 s.d. Tahun ${duration} (${baseYear + 1}–${baseYear + duration})`,
+    bannerSubtitle: `Proyek: ${idrState.general.projectName || 'Tanpa Nama'} · Proyeksi Biaya Operasional Tahun 1 s.d. Tahun ${duration} (${baseYear + 1}–${baseYear + duration})`,
     sectionATitle: 'A. Daftar Biaya Operasional, Biaya Satuan & Mode Eskalasi',
     sectionBTitle: 'B. Kertas Kerja Proyeksi Biaya Operasional per Tahun',
     itemNoun: 'Biaya Operasional',
     unitPriceHeader: 'Biaya Satuan (Rp)',
     totalLabel: 'TOTAL BIAYA OPERASIONAL PER TAHUN',
-    items: state.opex,
+    items: idrState.opex,
     duration,
     baseYear,
     revenueTotalRow: {
@@ -3118,15 +3159,15 @@ export function buildFeasibilityExcelWorkbook(
       startCol: revMeta.yearStartCol,
     },
     revenueSharing: {
-      enabled: Boolean(state.general.enableRevenueSharing),
-      ratePct: state.general.revenueSharingRate ?? 0,
+      enabled: Boolean(idrState.general.enableRevenueSharing),
+      ratePct: idrState.general.revenueSharingRate ?? 0,
       yearlyAmounts: result.cashFlows.slice(1).map((cf) => cf.revenueSharing),
     },
   });
 
   const cfMeta = buildCashFlowSheet({
     wb,
-    state,
+    state: idrState,
     result,
     revMeta,
     opexMeta,
@@ -3135,12 +3176,12 @@ export function buildFeasibilityExcelWorkbook(
 
   buildSummarySheet({
     wb,
-    state,
+    state: idrState,
     result,
     cfMeta,
   });
 
-  buildScenarioAndSensitivitySheet(wb, state);
+  buildScenarioAndSensitivitySheet(wb, idrState);
 
   return wb;
 }

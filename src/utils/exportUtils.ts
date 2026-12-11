@@ -3,6 +3,11 @@ import autoTable from 'jspdf-autotable';
 import type { FeasibilityResult, OperatingLineItem, ProjectState } from '../types/feasibility';
 import { calculateScenarioComparison, computeItemDepreciation } from './feasibilityEngine';
 import { buildFeasibilityExcelWorkbook } from './excelWorkbookBuilder';
+import { buildInfographicPdfDocument } from './infographicPdfBuilder';
+import {
+  drawPdfCorporateLogoBar,
+  ensurePdfCorporateLogosLoaded,
+} from './pdfCorporateLogos';
 import { formatIndex, formatPercent, formatRupiah } from './formatters';
 
 function buildTableRows(state: ProjectState, result: FeasibilityResult): Record<string, string | number>[] {
@@ -624,37 +629,42 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   // ==========================================
   // HALAMAN 1: RINGKASAN EKSEKUTIF & SKENARIO
   // ==========================================
+  drawPdfCorporateLogoBar(doc, marginX, 8, contentWidth, {
+    rightBadgeText: 'LAPORAN KELAYAKAN INVESTASI',
+    rightBadgeFill: headerRgb,
+  });
+
   doc.setFillColor(...headerRgb);
-  doc.roundedRect(marginX, 11, contentWidth, 21, 3, 3, 'F');
+  doc.roundedRect(marginX, 20.5, contentWidth, 19, 3, 3, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text('LAPORAN RINGKAS STUDI KELAYAKAN BISNIS', marginX + 5, 16.5);
+  doc.setFontSize(7.5);
+  doc.text('LAPORAN RINGKAS STUDI KELAYAKAN BISNIS', marginX + 5, 25.3);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13.5);
+  doc.setFontSize(13);
   const title = state.general.projectName.trim() || 'Proyek Tanpa Nama';
-  doc.text(title, marginX + 5, 23);
+  doc.text(title, marginX + 5, 31.2);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(7.8);
   const metaLine = `Periode ${state.general.baseYear}-${state.general.baseYear + state.general.duration} (${state.general.duration} tahun) | WACC ${formatPercent(state.general.discountRate, 1)} | Pajak ${formatPercent(state.general.taxRate, 1)}`;
-  doc.text(metaLine, marginX + 5, 28.5);
+  doc.text(metaLine, marginX + 5, 36.4);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.text(
     `STATUS: ${result.overallFeasible ? 'PROYEK LAYAK' : 'TIDAK LAYAK'}`,
     pageWidth - marginX - 5,
-    23,
+    31.2,
     { align: 'right' },
   );
 
   // KPI Summary Table (4 equal wide columns -> 68.25mm each, zero wrap)
   const kpiColW = contentWidth / 4;
   autoTable(doc, {
-    startY: 35.5,
+    startY: 42,
     margin: { left: marginX, right: marginX },
     head: [['Net Present Value (NPV)', 'Internal Rate of Return (IRR)', 'Payback Period', 'Profitability Index (PI)']],
     body: [
@@ -1289,8 +1299,13 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(100, 116, 139);
+    doc.text(
+      'Danantara Indonesia | PT Perkebunan Nusantara III (Persero) | PT Perkebunan Nusantara I',
+      marginX,
+      pageHeight - 6,
+    );
     doc.text(
       `Feasibility Study Calculator | Halaman ${p} dari ${totalPages}`,
       pageWidth - marginX,
@@ -1302,8 +1317,21 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   return doc;
 }
 
-export function exportToPdf(state: ProjectState, result: FeasibilityResult): void {
+export async function exportToPdf(state: ProjectState, result: FeasibilityResult): Promise<void> {
+  await ensurePdfCorporateLogosLoaded();
   const doc = buildPdfDocument(state, result);
   const filename = `${sanitizeFileSlug(state.general.projectName)}-laporan-kelayakan.pdf`;
+  doc.save(filename);
+}
+
+export { buildInfographicPdfDocument };
+
+export async function exportInfographicToPdf(
+  state: ProjectState,
+  result: FeasibilityResult,
+): Promise<void> {
+  await ensurePdfCorporateLogosLoaded();
+  const doc = buildInfographicPdfDocument(state, result);
+  const filename = `${sanitizeFileSlug(state.general.projectName)}-infografis-kelayakan.pdf`;
   doc.save(filename);
 }

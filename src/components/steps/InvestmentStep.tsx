@@ -1,13 +1,25 @@
 import React, { useState } from 'react';
 import { AlertTriangle, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import type {
+  CurrencyCode,
+  ForeignCurrencyCode,
   InvestmentItem,
   InvestmentTimingMode,
   ItemInputMode,
 } from '../../types/feasibility';
-import { computeItemDepreciation, resizeNumberArray } from '../../utils/feasibilityEngine';
+import {
+  computeItemDepreciation,
+  getCurrencyMultiplier,
+  resizeNumberArray,
+} from '../../utils/feasibilityEngine';
+import {
+  CURRENCY_META,
+  SUPPORTED_CURRENCIES,
+  normalizeCurrencyCode,
+  resolveCurrencyRateToIdr,
+} from '../../utils/currencies';
 import { computeInvestmentAmountsFromUnits } from '../../utils/unitPricing';
-import { formatRupiah } from '../../utils/formatters';
+import { formatCurrency, formatRupiah } from '../../utils/formatters';
 import { CurrencyInput } from '../CurrencyInput';
 import { InfoTooltip } from '../InfoTooltip';
 import { IOSSwitch } from '../IOSSwitch';
@@ -19,6 +31,8 @@ interface InvestmentStepProps {
   returnWorkingCapital: boolean;
   duration: number;
   baseYear: number;
+  usdToIdrRate?: number;
+  exchangeRates?: Partial<Record<ForeignCurrencyCode, number>>;
   workingCapitalError?: string;
   errors: Record<string, string[]>;
   onInvestmentsChange: (items: InvestmentItem[]) => void;
@@ -26,12 +40,13 @@ interface InvestmentStepProps {
 }
 
 function getInvestmentSummaryText(item: InvestmentItem): string {
+  const itemCurrency = normalizeCurrencyCode(item.currency);
   const timingLabel =
     item.timingMode === 'upfront' ? 'Sekaligus di Tahun 0' : 'Bertahap tiap tahun';
   const depLabel = item.isDepreciable
     ? `Susut ${item.usefulLife} thn`
     : 'Tidak disusutkan';
-  return `${timingLabel} · ${depLabel}`;
+  return `${itemCurrency !== 'IDR' ? `${itemCurrency} · ` : ''}${timingLabel} · ${depLabel}`;
 }
 
 export const InvestmentStep: React.FC<InvestmentStepProps> = ({
@@ -40,11 +55,14 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
   returnWorkingCapital,
   duration,
   baseYear,
+  usdToIdrRate,
+  exchangeRates,
   workingCapitalError,
   errors,
   onInvestmentsChange,
   onWorkingCapitalChange,
 }) => {
+  const rateSource = { usdToIdrRate, exchangeRates };
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
     if (investments.length > 0) {
       return { [investments[0].id]: true };
@@ -100,7 +118,14 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
     onInvestmentsChange(investments.map((item) => (item.id === id ? updater(item) : item)));
   };
 
-  const schedules = investments.map((item) => computeItemDepreciation(item, duration));
+  const schedules = investments.map((item) =>
+    computeItemDepreciation(
+      item,
+      duration,
+      getCurrencyMultiplier(item.currency, rateSource),
+    ),
+  );
+  const rawSchedules = investments.map((item) => computeItemDepreciation(item, duration, 1));
   const totalCapex = schedules.reduce(
     (sum, s) => sum + s.investmentOutflowByYear.reduce((a, b) => a + b, 0),
     0,
@@ -207,7 +232,13 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
         <div className="space-y-3">
           {investments.map((item, idx) => {
             const sched = schedules[idx];
+            const rawSched = rawSchedules[idx];
+            const itemCurrency = normalizeCurrencyCode(item.currency);
+            const isForeign = itemCurrency !== 'IDR';
+            const itemMeta = CURRENCY_META[itemCurrency];
+            const itemRateToIdr = resolveCurrencyRateToIdr(itemCurrency, rateSource);
             const itemTotal = sched.investmentOutflowByYear.reduce((a, b) => a + b, 0);
+            const rawItemTotal = rawSched.investmentOutflowByYear.reduce((a, b) => a + b, 0);
             const itemErrors = errors[item.id] ?? [];
             const expanded = isItemExpanded(item);
 
@@ -252,8 +283,17 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                         Total Investasi
                       </span>
                       <span className="text-xs sm:text-sm font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
-                        {formatRupiah(itemTotal, { compact: true })}
+                        {formatCurrency(
+                          isForeign ? rawItemTotal : itemTotal,
+                          itemCurrency,
+                          { compact: true },
+                        )}
                       </span>
+                      {isForeign && (
+                        <span className="block text-[10px] font-kpi tabular-nums text-slate-500 dark:text-slate-400">
+                          ≈ {formatRupiah(itemTotal, { compact: true })}
+                        </span>
+                      )}
                     </div>
 
                     <button
@@ -294,9 +334,9 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                       </div>
                     )}
 
-                    {/* Asset Name + Input Method */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-end">
-                      <div>
+                    {/* Asset Name + Currency + Input Method */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+                      <div className="lg:col-span-5">
                         <label
                           htmlFor={`inv-name-${item.id}`}
                           className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
@@ -315,15 +355,42 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                         />
                       </div>
 
-                      <div>
+                      <div className="lg:col-span-3">
+                        <label
+                          htmlFor={`inv-currency-${item.id}`}
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1"
+                        >
+                          Mata Uang
+                        </label>
+                        <select
+                          id={`inv-currency-${item.id}`}
+                          aria-label={`Mata uang ${item.name || 'aset'}`}
+                          value={itemCurrency}
+                          onChange={(e) =>
+                            updateItem(item.id, (prev) => ({
+                              ...prev,
+                              currency: e.target.value as CurrencyCode,
+                            }))
+                          }
+                          className="w-full rounded-[12px] border border-black/[0.08] dark:border-white/[0.12] bg-[#F5F5F7] dark:bg-[#2C2C2E] px-3 py-2 min-h-[42px] text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20 transition-colors cursor-pointer"
+                        >
+                          {SUPPORTED_CURRENCIES.map((code) => (
+                            <option key={code} value={code}>
+                              {CURRENCY_META[code].shortLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="lg:col-span-4">
                         <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                           Cara Mengisi Nilai
                         </span>
                         <div className="inline-flex items-center gap-1 p-1 bg-[#F2F2F7] dark:bg-[#2C2C2E] rounded-[12px]">
                           {(
                             [
-                              { id: 'direct', label: 'Nominal Langsung (Rp)' },
-                              { id: 'unit_price', label: 'Jumlah Unit × Harga' },
+                              { id: 'direct', label: `Nominal (${itemMeta.symbol})` },
+                              { id: 'unit_price', label: 'Unit × Harga' },
                             ] as { id: ItemInputMode; label: string }[]
                           ).map((opt) => {
                             const active = (item.inputMode ?? 'direct') === opt.id;
@@ -402,7 +469,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                             htmlFor={`inv-unit-price-${item.id}`}
                             className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
                           >
-                            Harga Satuan Aset (Rp)
+                            {isForeign ? `Harga Satuan Aset (${itemMeta.symbol} ${itemCurrency})` : 'Harga Satuan Aset (Rp)'}
                           </label>
                           <CurrencyInput
                             id={`inv-unit-price-${item.id}`}
@@ -420,7 +487,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                   unitPrice: newPrice,
                                   upfrontQuantity: upfrontQty,
                                   stagedQuantities: stagedQtys,
-                                  upfrontAmount: Math.round(upfrontQty * newPrice),
+                                  upfrontAmount: Math.round(upfrontQty * newPrice * 100) / 100,
                                   stagedAmounts: computeInvestmentAmountsFromUnits(
                                     stagedQtys,
                                     newPrice,
@@ -430,6 +497,8 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                               })
                             }
                             ariaLabel={`Harga satuan aset ${item.name}`}
+                            prefix={itemMeta.symbol}
+                            allowDecimal={isForeign}
                             min={0}
                           />
                         </div>
@@ -518,7 +587,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                     updateItem(item.id, (prev) => ({
                                       ...prev,
                                       upfrontQuantity: newQty,
-                                      upfrontAmount: Math.round(newQty * (prev.unitPrice ?? 0)),
+                                      upfrontAmount: Math.round(newQty * (prev.unitPrice ?? 0) * 100) / 100,
                                     }))
                                   }
                                   ariaLabel={`Jumlah unit awal ${item.name}`}
@@ -529,7 +598,12 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                 />
                               </div>
                               <p className="text-xs text-slate-500 dark:text-slate-400 font-kpi tabular-nums">
-                                Total Awal: <strong className="text-[#1C1C1E] dark:text-white">{formatRupiah(item.upfrontAmount)}</strong>
+                                Total Awal:{' '}
+                                <strong className="text-[#1C1C1E] dark:text-white">
+                                  {isForeign
+                                    ? `${formatCurrency(item.upfrontAmount, itemCurrency)} (≈ ${formatRupiah(item.upfrontAmount * itemRateToIdr)})`
+                                    : formatRupiah(item.upfrontAmount)}
+                                </strong>
                               </p>
                             </div>
                           ) : (
@@ -538,7 +612,9 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                 htmlFor={`inv-upfront-${item.id}`}
                                 className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
                               >
-                                Nominal Investasi (Tahun 0)
+                                {isForeign
+                                  ? `Nominal Investasi (${itemMeta.symbol} ${itemCurrency} · Tahun 0)`
+                                  : 'Nominal Investasi (Tahun 0)'}
                               </label>
                               <CurrencyInput
                                 id={`inv-upfront-${item.id}`}
@@ -550,8 +626,15 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                   }))
                                 }
                                 ariaLabel={`Nominal investasi awal ${item.name}`}
+                                prefix={itemMeta.symbol}
+                                allowDecimal={isForeign}
                                 min={0}
                               />
+                              {isForeign && (
+                                <p className="mt-1 text-[11px] font-kpi tabular-nums text-slate-500 dark:text-slate-400">
+                                  ≈ {formatRupiah(item.upfrontAmount * itemRateToIdr)} (1 {itemCurrency} = {formatRupiah(itemRateToIdr)})
+                                </p>
+                              )}
                             </div>
                           ))}
                       </div>
@@ -598,7 +681,9 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                           </div>
                           <div>
                             <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                              Nilai Sisa di Akhir Proyek (Opsional)
+                              {isForeign
+                                ? `Nilai Sisa Akhir Proyek (${itemMeta.symbol} ${itemCurrency})`
+                                : 'Nilai Sisa di Akhir Proyek (Opsional)'}
                             </label>
                             <CurrencyInput
                               value={item.salvageValue}
@@ -609,6 +694,8 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                 }))
                               }
                               ariaLabel={`Nilai sisa ${item.name}`}
+                              prefix={itemMeta.symbol}
+                              allowDecimal={isForeign}
                               min={0}
                             />
                           </div>
@@ -676,44 +763,63 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                 </tr>
                                 <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
                                   <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                                    Nominal (Unit × Harga)
+                                    Nominal ({itemCurrency})
                                   </td>
                                   {Array.from({ length: duration + 1 }, (_, t) => (
                                     <td
                                       key={t}
                                       className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
                                     >
-                                      {formatRupiah(item.stagedAmounts[t] ?? 0)}
+                                      {formatCurrency(item.stagedAmounts[t] ?? 0, itemCurrency)}
                                     </td>
                                   ))}
                                 </tr>
                               </>
                             ) : (
-                              <tr>
-                                <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                                  Nominal (Rp)
-                                </td>
-                                {Array.from({ length: duration + 1 }, (_, t) => (
-                                  <td key={t} className="py-2 px-1.5">
-                                    <CurrencyInput
-                                      value={item.stagedAmounts[t] ?? 0}
-                                      onChange={(val) =>
-                                        updateItem(item.id, (prev) => {
-                                          const next = resizeNumberArray(
-                                            prev.stagedAmounts,
-                                            duration + 1,
-                                            0,
-                                          );
-                                          next[t] = val;
-                                          return { ...prev, stagedAmounts: next };
-                                        })
-                                      }
-                                      ariaLabel={`${item.name} bertahap Tahun ${t}`}
-                                      min={0}
-                                    />
+                              <>
+                                <tr>
+                                  <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                    {`Nominal (${itemMeta.symbol}${isForeign ? ` ${itemCurrency}` : ''})`}
                                   </td>
-                                ))}
-                              </tr>
+                                  {Array.from({ length: duration + 1 }, (_, t) => (
+                                    <td key={t} className="py-2 px-1.5">
+                                      <CurrencyInput
+                                        value={item.stagedAmounts[t] ?? 0}
+                                        onChange={(val) =>
+                                          updateItem(item.id, (prev) => {
+                                            const next = resizeNumberArray(
+                                              prev.stagedAmounts,
+                                              duration + 1,
+                                              0,
+                                            );
+                                            next[t] = val;
+                                            return { ...prev, stagedAmounts: next };
+                                          })
+                                        }
+                                        ariaLabel={`${item.name} bertahap Tahun ${t}`}
+                                        prefix={itemMeta.symbol}
+                                        allowDecimal={isForeign}
+                                        min={0}
+                                      />
+                                    </td>
+                                  ))}
+                                </tr>
+                                {isForeign && (
+                                  <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
+                                    <td className="py-2 pr-3 font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                      Setara Rupiah (1 {itemCurrency} = {formatRupiah(itemRateToIdr)})
+                                    </td>
+                                    {Array.from({ length: duration + 1 }, (_, t) => (
+                                      <td
+                                        key={t}
+                                        className="py-2 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                                      >
+                                        {formatRupiah((item.stagedAmounts[t] ?? 0) * itemRateToIdr)}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                )}
+                              </>
                             )}
                           </tbody>
                         </table>

@@ -1,26 +1,41 @@
 import React from 'react';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
-import type { FeasibilityResult } from '../types/feasibility';
-import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
+import type {
+  CurrencyCode,
+  FeasibilityResult,
+  ForeignCurrencyCode,
+} from '../types/feasibility';
+import {
+  formatDisplayCurrency,
+  formatIndex,
+  formatPercent,
+} from '../utils/formatters';
 import { InfoTooltip } from './InfoTooltip';
 
 interface SummaryBarProps {
   result: FeasibilityResult;
   discountRate: number;
   projectName: string;
+  displayCurrency?: CurrencyCode;
+  usdToIdrRate?: number;
+  exchangeRates?: Partial<Record<ForeignCurrencyCode, number>>;
 }
 
 export const SummaryBar: React.FC<SummaryBarProps> = ({
   result,
   discountRate,
   projectName,
+  displayCurrency = 'IDR',
+  usdToIdrRate,
+  exchangeRates,
 }) => {
+  const rateSource = { usdToIdrRate, exchangeRates };
   return (
     <section
       aria-label="Ringkasan Indikator Kelayakan Real-Time"
       className="bg-white/90 dark:bg-[#1C1C1E]/90 backdrop-blur-2xl border-b border-black/[0.06] dark:border-white/[0.08] md:sticky md:top-0 md:z-30 print:hidden transition-colors"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5">
+      <div className="w-full px-3 sm:px-5 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5">
         {/* Left: Status & Active Project Context */}
         <div className="flex items-center gap-2.5 min-w-0">
           <span
@@ -52,7 +67,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
           <div
             data-testid="kpi-npv"
             className="flex items-baseline gap-1.5 whitespace-nowrap shrink-0"
-            title={`Net Present Value: ${formatRupiah(result.npv)} (Layak jika > Rp 0)`}
+            title={`Net Present Value: ${formatDisplayCurrency(result.npv, displayCurrency, rateSource)} (Layak jika > 0)`}
           >
             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 inline-flex items-center">
               NPV
@@ -68,7 +83,7 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
                   : 'text-[#C81E1E] dark:text-[#FF6961]'
               }`}
             >
-              {formatRupiah(result.npv, { compact: true })}
+              {formatDisplayCurrency(result.npv, displayCurrency, rateSource, { compact: true })}
             </span>
           </div>
 

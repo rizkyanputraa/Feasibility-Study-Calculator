@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown, Percent } from 'lucide-react';
-import type { OperatingLineItem } from '../../types/feasibility';
+import type { ForeignCurrencyCode, OperatingLineItem } from '../../types/feasibility';
 import { formatPercent, formatRupiah } from '../../utils/formatters';
 import { CurrencyInput } from '../CurrencyInput';
 import { InfoTooltip } from '../InfoTooltip';
@@ -17,6 +17,8 @@ interface OpexStepProps {
   revenueSharingError?: string;
   revenueSharingYearly: number[];
   grossRevenueYearly: number[];
+  usdToIdrRate?: number;
+  exchangeRates?: Partial<Record<ForeignCurrencyCode, number>>;
   onChange: (opex: OperatingLineItem[]) => void;
   onRevenueSharingChange: (enabled: boolean, rate: number) => void;
 }
@@ -31,6 +33,8 @@ export const OpexStep: React.FC<OpexStepProps> = ({
   revenueSharingError,
   revenueSharingYearly,
   grossRevenueYearly,
+  usdToIdrRate,
+  exchangeRates,
   onChange,
   onRevenueSharingChange,
 }) => {
@@ -200,6 +204,8 @@ export const OpexStep: React.FC<OpexStepProps> = ({
       middleSection={revenueSharingCard}
       unitPriceLabel="Biaya Satuan (Rp)"
       unitPlaceholder="kg, kWh, orang, jam, unit"
+      usdToIdrRate={usdToIdrRate}
+      exchangeRates={exchangeRates}
     />
   );
 };

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { AiExtractedPayload } from './src/utils/aiDocumentMapper.ts';
 import { mapExtractedPayloadToProjectState } from './src/utils/aiDocumentMapper.ts';
+import type { ForeignCurrencyCode } from './src/types/feasibility.ts';
+import { DEFAULT_EXCHANGE_RATES, FOREIGN_CURRENCIES } from './src/utils/currencies.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -241,12 +243,155 @@ async function generateExtractionWithRetry(
   throw lastError;
 }
 
+interface CachedExchangeRatesPayload {
+  rates: Record<ForeignCurrencyCode, number>;
+  source: string;
+  updatedAt: string;
+  fetchedAt: string;
+  isFallback: boolean;
+  expiresAtMs: number;
+}
+
+const EXCHANGE_RATE_CACHE_TTL_MS = 10 * 60 * 1000;
+let cachedExchangeRates: CachedExchangeRatesPayload | null = null;
+
+function buildRatesFromUsdBase(
+  usdRates: Record<string, unknown>,
+): Record<ForeignCurrencyCode, number> | null {
+  const idrPerUsd = Number(usdRates.IDR);
+  if (!Number.isFinite(idrPerUsd) || idrPerUsd <= 0) return null;
+
+  const result = { ...DEFAULT_EXCHANGE_RATES };
+  result.USD = Math.round(idrPerUsd * 100) / 100;
+
+  for (const code of FOREIGN_CURRENCIES) {
+    if (code === 'USD') continue;
+    const unitsPerUsd = Number(usdRates[code]);
+    if (Number.isFinite(unitsPerUsd) && unitsPerUsd > 0) {
+      result[code] = Math.round((idrPerUsd / unitsPerUsd) * 100) / 100;
+    }
+  }
+  return result;
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchLiveRatesFromProviders(
+  forceRefresh: boolean,
+): Promise<CachedExchangeRatesPayload> {
+  const nowMs = Date.now();
+  if (!forceRefresh && cachedExchangeRates && cachedExchangeRates.expiresAtMs > nowMs) {
+    return cachedExchangeRates;
+  }
+
+  // Provider 1: ExchangeRate-API Open Access (USD base for high IDR precision)
+  try {
+    const data = (await fetchJsonWithTimeout(
+      'https://open.er-api.com/v6/latest/USD',
+    )) as {
+      result?: string;
+      time_last_update_unix?: number;
+      rates?: Record<string, unknown>;
+    };
+    const parsedRates = data?.rates ? buildRatesFromUsdBase(data.rates) : null;
+    if (data?.result === 'success' && parsedRates) {
+      const updatedIso =
+        typeof data.time_last_update_unix === 'number' &&
+        Number.isFinite(data.time_last_update_unix)
+          ? new Date(data.time_last_update_unix * 1000).toISOString()
+          : new Date().toISOString();
+      const payload: CachedExchangeRatesPayload = {
+        rates: parsedRates,
+        source: 'ExchangeRate-API (Real-Time)',
+        updatedAt: updatedIso,
+        fetchedAt: new Date().toISOString(),
+        isFallback: false,
+        expiresAtMs: nowMs + EXCHANGE_RATE_CACHE_TTL_MS,
+      };
+      cachedExchangeRates = payload;
+      return payload;
+    }
+  } catch {
+    // Fall through to secondary provider
+  }
+
+  // Provider 2: Frankfurter (European Central Bank reference rates)
+  try {
+    const symbols = ['IDR', ...FOREIGN_CURRENCIES.filter((c) => c !== 'USD')].join(',');
+    const data = (await fetchJsonWithTimeout(
+      `https://api.frankfurter.dev/v1/latest?base=USD&symbols=${symbols}`,
+    )) as {
+      date?: string;
+      rates?: Record<string, unknown>;
+    };
+    const parsedRates = data?.rates ? buildRatesFromUsdBase(data.rates) : null;
+    if (parsedRates) {
+      const updatedIso =
+        typeof data.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.date)
+          ? new Date(`${data.date}T16:00:00Z`).toISOString()
+          : new Date().toISOString();
+      const payload: CachedExchangeRatesPayload = {
+        rates: parsedRates,
+        source: 'ECB (Frankfurter)',
+        updatedAt: updatedIso,
+        fetchedAt: new Date().toISOString(),
+        isFallback: false,
+        expiresAtMs: nowMs + EXCHANGE_RATE_CACHE_TTL_MS,
+      };
+      cachedExchangeRates = payload;
+      return payload;
+    }
+  } catch {
+    // Fall back to cached rates if available, otherwise defaults
+  }
+
+  if (cachedExchangeRates) {
+    return cachedExchangeRates;
+  }
+
+  return {
+    rates: { ...DEFAULT_EXCHANGE_RATES },
+    source: 'Kurs Referensi Default',
+    updatedAt: new Date().toISOString(),
+    fetchedAt: new Date().toISOString(),
+    isFallback: true,
+    expiresAtMs: nowMs + 60_000,
+  };
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get('/api/exchange-rates', async (req, res) => {
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const data = await fetchLiveRatesFromProviders(forceRefresh);
+    res.json({
+      rates: data.rates,
+      source: data.source,
+      updatedAt: data.updatedAt,
+      fetchedAt: data.fetchedAt,
+      isFallback: data.isFallback,
+    });
   });
 
   app.post('/api/extract-document', async (req, res) => {

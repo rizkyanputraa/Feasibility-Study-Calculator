@@ -1,5 +1,6 @@
 import type { ProjectNotes, ProjectState } from '../types/feasibility';
 import { resizeNumberArray } from './feasibilityEngine';
+import { DEFAULT_EXCHANGE_RATES } from './currencies';
 
 export function createEmptyNotes(): ProjectNotes {
   return {
@@ -23,6 +24,10 @@ export function createEmptyProjectState(): ProjectState {
       returnWorkingCapital: true,
       enableRevenueSharing: false,
       revenueSharingRate: 0,
+      usdToIdrRate: DEFAULT_EXCHANGE_RATES.USD,
+      exchangeRates: { ...DEFAULT_EXCHANGE_RATES },
+      exchangeRateMode: 'auto',
+      displayCurrency: 'IDR',
     },
     revenues: [
       {
@@ -78,6 +83,10 @@ export function createSampleProjectState(): ProjectState {
       returnWorkingCapital: true,
       enableRevenueSharing: false,
       revenueSharingRate: 0,
+      usdToIdrRate: DEFAULT_EXCHANGE_RATES.USD,
+      exchangeRates: { ...DEFAULT_EXCHANGE_RATES },
+      exchangeRateMode: 'auto',
+      displayCurrency: 'IDR',
     },
     revenues: [
       {
@@ -228,6 +237,10 @@ export function createAlternativeSampleProjectState(): ProjectState {
       returnWorkingCapital: true,
       enableRevenueSharing: false,
       revenueSharingRate: 0,
+      usdToIdrRate: DEFAULT_EXCHANGE_RATES.USD,
+      exchangeRates: { ...DEFAULT_EXCHANGE_RATES },
+      exchangeRateMode: 'auto',
+      displayCurrency: 'IDR',
     },
     revenues: [
       {

@@ -1,3 +1,11 @@
+import type { ExchangeRateSourceInput } from './currencies.ts';
+import type { CurrencyCode } from '../types/feasibility.ts';
+import {
+  CURRENCY_META,
+  normalizeCurrencyCode,
+  resolveCurrencyRateToIdr,
+} from './currencies.ts';
+
 export function formatRupiah(value: number, options?: { compact?: boolean; withDecimals?: boolean }): string {
   if (!Number.isFinite(value)) return 'Rp 0';
   const sign = value < 0 ? '-' : '';
@@ -23,6 +31,60 @@ export function formatRupiah(value: number, options?: { compact?: boolean; withD
     maximumFractionDigits: options?.withDecimals ? 2 : 0,
   });
   return `${sign}Rp ${formatted}`;
+}
+
+export function formatCurrency(
+  value: number,
+  currency: CurrencyCode,
+  options?: { compact?: boolean; withDecimals?: boolean },
+): string {
+  const code = normalizeCurrencyCode(currency);
+  if (code === 'IDR') {
+    return formatRupiah(value, options);
+  }
+
+  const meta = CURRENCY_META[code];
+  if (!Number.isFinite(value)) return `${meta.symbol}0`;
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+
+  if (options?.compact) {
+    if (abs >= 1_000_000_000) {
+      return `${sign}${meta.symbol}${(abs / 1_000_000_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}B`;
+    }
+    if (abs >= 1_000_000) {
+      return `${sign}${meta.symbol}${(abs / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`;
+    }
+    if (abs >= 1_000) {
+      return `${sign}${meta.symbol}${(abs / 1_000).toLocaleString('en-US', { maximumFractionDigits: 1 })}K`;
+    }
+  }
+
+  const hasFraction = Math.abs(abs - Math.round(abs)) > 1e-4;
+  const useDecimals = options?.withDecimals ?? (code !== 'JPY' && hasFraction);
+  const formatted = abs.toLocaleString('en-US', {
+    minimumFractionDigits: useDecimals ? 2 : 0,
+    maximumFractionDigits: useDecimals ? 2 : 0,
+  });
+  return `${sign}${meta.symbol}${formatted}`;
+}
+
+export function formatUsd(value: number, options?: { compact?: boolean; withDecimals?: boolean }): string {
+  return formatCurrency(value, 'USD', options);
+}
+
+export function formatDisplayCurrency(
+  amountInIdr: number,
+  currency: CurrencyCode,
+  rateSource: ExchangeRateSourceInput = 16_000,
+  options?: { compact?: boolean; withDecimals?: boolean },
+): string {
+  const code = normalizeCurrencyCode(currency);
+  if (code === 'IDR') {
+    return formatRupiah(amountInIdr, options);
+  }
+  const rateToIdr = resolveCurrencyRateToIdr(code, rateSource);
+  return formatCurrency(amountInIdr / rateToIdr, code, options);
 }
 
 export function formatNumberID(value: number, decimals = 0): string {

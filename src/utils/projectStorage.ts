@@ -7,6 +7,7 @@ import type {
   SavedProject,
 } from '../types/feasibility';
 import { resizeNumberArray } from './feasibilityEngine';
+import { normalizeCurrencyCode, resolveExchangeRates } from './currencies';
 import { createEmptyNotes, createSampleProjectState } from './sampleData';
 import {
   computeInvestmentAmountsFromUnits,
@@ -31,7 +32,8 @@ export function normalizeProjectNotes(notes?: Partial<ProjectNotes>): ProjectNot
 }
 
 function normalizeOperatingItem(item: OperatingLineItem, duration: number): OperatingLineItem {
-  if (item.inputMode !== 'unit_price') return item;
+  const currency = normalizeCurrencyCode(item.currency);
+  if (item.inputMode !== 'unit_price') return { ...item, currency };
   const unitPrice = Number.isFinite(item.unitPrice) ? Math.max(0, item.unitPrice ?? 0) : 0;
   const volumes = resizeNumberArray(
     item.yearlyVolumes ?? [],
@@ -44,12 +46,14 @@ function normalizeOperatingItem(item: OperatingLineItem, duration: number): Oper
   if (unitPrice === 0 && !hasAnyVolume && hasDirectValues) {
     return {
       ...item,
+      currency,
       inputMode: 'direct',
     };
   }
 
   return {
     ...item,
+    currency,
     unitPrice,
     yearlyVolumes: volumes,
     yearlyValues: computeOperatingValuesFromUnits(
@@ -62,7 +66,8 @@ function normalizeOperatingItem(item: OperatingLineItem, duration: number): Oper
 }
 
 function normalizeInvestmentItem(item: InvestmentItem, duration: number): InvestmentItem {
-  if (item.inputMode !== 'unit_price') return item;
+  const currency = normalizeCurrencyCode(item.currency);
+  if (item.inputMode !== 'unit_price') return { ...item, currency };
   const unitPrice = Number.isFinite(item.unitPrice) ? Math.max(0, item.unitPrice ?? 0) : 0;
   const upfrontQty = Number.isFinite(item.upfrontQuantity)
     ? Math.max(0, item.upfrontQuantity ?? 0)
@@ -78,12 +83,14 @@ function normalizeInvestmentItem(item: InvestmentItem, duration: number): Invest
   if (unitPrice === 0 && !hasAnyQty && hasDirectAmounts) {
     return {
       ...item,
+      currency,
       inputMode: 'direct',
     };
   }
 
   return {
     ...item,
+    currency,
     unitPrice,
     upfrontQuantity: upfrontQty,
     stagedQuantities: stagedQtys,
@@ -124,6 +131,7 @@ function normalizeCustomCharts(charts?: CustomChartConfig[]): CustomChartConfig[
 
 export function normalizeProjectState(state: ProjectState): ProjectState {
   const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
+  const resolvedRates = resolveExchangeRates(state.general);
   return {
     ...state,
     general: {
@@ -134,6 +142,18 @@ export function normalizeProjectState(state: ProjectState): ProjectState {
         Number.isFinite(state.general.revenueSharingRate)
           ? state.general.revenueSharingRate
           : 0,
+      usdToIdrRate: resolvedRates.USD,
+      exchangeRates: resolvedRates,
+      exchangeRateMode: state.general.exchangeRateMode === 'manual' ? 'manual' : 'auto',
+      exchangeRatesUpdatedAt:
+        typeof state.general.exchangeRatesUpdatedAt === 'string'
+          ? state.general.exchangeRatesUpdatedAt
+          : undefined,
+      exchangeRatesSource:
+        typeof state.general.exchangeRatesSource === 'string'
+          ? state.general.exchangeRatesSource
+          : undefined,
+      displayCurrency: normalizeCurrencyCode(state.general.displayCurrency),
     },
     revenues: state.revenues.map((item) => normalizeOperatingItem(item, duration)),
     investments: state.investments.map((item) => normalizeInvestmentItem(item, duration)),

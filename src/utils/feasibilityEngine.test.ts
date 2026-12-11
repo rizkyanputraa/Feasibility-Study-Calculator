@@ -1166,4 +1166,388 @@ test('computeExecutiveMetrics calculates margins, driver shares summing to 100%,
   assert.equal(totalRiskCheck, summary.totalRisks);
 });
 
+test('Multi-currency (IDR & USD) conversion, validation bounds, normalization, and Excel workbook parity', async () => {
+  const usdRate = 16_500;
+  const multiCurrencyProject: ProjectState = {
+    general: {
+      projectName: 'Uji Proyek Multi Mata Uang',
+      duration: 3,
+      baseYear: 2026,
+      discountRate: 12,
+      taxRate: 22,
+      enableLossCarryForward: true,
+      initialWorkingCapital: 100_000_000,
+      returnWorkingCapital: true,
+      usdToIdrRate: usdRate,
+      displayCurrency: 'USD',
+    },
+    revenues: [
+      {
+        id: 'rev-usd',
+        name: 'Ekspor SaaS USD',
+        currency: 'USD',
+        yearlyValues: [10_000, 10_000, 10_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'fixed',
+        fixedEscalationRate: 10,
+        customEscalationRates: [0, 10, 10],
+      },
+      {
+        id: 'rev-idr',
+        name: 'Pendapatan Lokal IDR',
+        currency: 'IDR',
+        yearlyValues: [50_000_000, 50_000_000, 50_000_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0, 0],
+      },
+    ],
+    investments: [
+      {
+        id: 'inv-usd-upfront',
+        name: 'Mesin Impor USD',
+        currency: 'USD',
+        timingMode: 'upfront',
+        upfrontAmount: 10_000,
+        stagedAmounts: [10_000, 0, 0, 0],
+        isDepreciable: true,
+        usefulLife: 3,
+        salvageValue: 1_000,
+      },
+      {
+        id: 'inv-usd-staged',
+        name: 'Lisensi Bertahap USD',
+        currency: 'USD',
+        timingMode: 'staged',
+        upfrontAmount: 0,
+        stagedAmounts: [2_000, 1_000, 0, 0],
+        isDepreciable: true,
+        usefulLife: 2,
+        salvageValue: 0,
+      },
+    ],
+    opex: [
+      {
+        id: 'opex-usd',
+        name: 'Cloud Server USD',
+        currency: 'USD',
+        yearlyValues: [1_000, 1_000, 1_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0, 0],
+      },
+    ],
+  };
+
+  const res = calculateFeasibility(multiCurrencyProject);
+  // Year 1 Revenue = $10,000 * 16,500 + Rp 50,000,000 = 165,000,000 + 50,000,000 = 215,000,000
+  assert.equal(res.cashFlows[1].totalRevenue, 215_000_000);
+  // Year 2 Revenue = $11,000 * 16,500 + Rp 50,000,000 = 181,500,000 + 50,000,000 = 231,500,000
+  assert.equal(res.cashFlows[2].totalRevenue, 231_500_000);
+  // Year 1 Opex = $1,000 * 16,500 = 16,500,000
+  assert.equal(res.cashFlows[1].totalOpex, 16_500_000);
+  // Year 0 Investment = ($10,000 + $2,000) * 16,500 + 100,000,000 WC = 198,000,000 + 100,000,000 = 298,000,000
+  assert.equal(res.cashFlows[0].investmentOutflow, 298_000_000);
+  // Year 1 Investment = $1,000 * 16,500 = 16,500,000
+  assert.equal(res.cashFlows[1].investmentOutflow, 16_500_000);
+  // Year 1 Depreciation = ((10,000-1,000)/3 + 2,000/2) * 16,500 = 4,000 * 16,500 = 66,000,000
+  assert.equal(res.cashFlows[1].depreciation, 66_000_000);
+  // Terminal salvage at Year 3 = $1,000 * 16,500 = 16,500,000
+  assert.equal(res.cashFlows[3].salvageInflow, 16_500_000);
+
+  // Validation bounds for usdToIdrRate
+  assert.equal(validateProjectState(multiCurrencyProject).hasErrors, false);
+  const badZeroRate = validateProjectState({
+    ...multiCurrencyProject,
+    general: { ...multiCurrencyProject.general, usdToIdrRate: 0 },
+  });
+  assert.equal(badZeroRate.hasErrors, true);
+  assert.ok(badZeroRate.general.usdToIdrRate);
+
+  const badHugeRate = validateProjectState({
+    ...multiCurrencyProject,
+    general: { ...multiCurrencyProject.general, usdToIdrRate: 2_000_000 },
+  });
+  assert.equal(badHugeRate.hasErrors, true);
+  assert.ok(badHugeRate.general.usdToIdrRate);
+
+  // Normalization preserves currency & displayCurrency
+  const normalized = normalizeProjectState(multiCurrencyProject);
+  assert.equal(normalized.general.usdToIdrRate, usdRate);
+  assert.equal(normalized.general.displayCurrency, 'USD');
+  assert.equal(normalized.revenues[0].currency, 'USD');
+  assert.equal(normalized.investments[0].currency, 'USD');
+  assert.equal(normalized.opex[0].currency, 'USD');
+
+  // Excel workbook matches calculateFeasibility for multi-currency items
+  await assertWorkbookMatchesFeasibility(multiCurrencyProject, 'multiCurrencyProject');
+});
+
+import { formatDisplayCurrency } from './formatters';
+import { resolveCurrencyRateToIdr } from './currencies';
+
+test('Expanded popular currencies (EUR, SGD, JPY, GBP, etc.) convert accurately, validate bounds, and preserve manual/auto mode', async () => {
+  const eurRate = 18_000;
+  const sgdRate = 12_500;
+  const jpyRate = 110;
+  const globalBasketProject: ProjectState = {
+    general: {
+      projectName: 'Uji Proyek Mata Uang Global',
+      duration: 2,
+      baseYear: 2026,
+      discountRate: 10,
+      taxRate: 22,
+      enableLossCarryForward: true,
+      initialWorkingCapital: 50_000_000,
+      returnWorkingCapital: true,
+      usdToIdrRate: 16_200,
+      exchangeRates: {
+        USD: 16_200,
+        EUR: eurRate,
+        SGD: sgdRate,
+        JPY: jpyRate,
+      },
+      exchangeRateMode: 'manual',
+      exchangeRatesSource: 'Input Manual',
+      displayCurrency: 'EUR',
+    },
+    revenues: [
+      {
+        id: 'rev-eur',
+        name: 'Kontrak Eropa EUR',
+        currency: 'EUR',
+        yearlyValues: [10_000, 10_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0],
+      },
+      {
+        id: 'rev-sgd',
+        name: 'Lisensi Singapura SGD',
+        currency: 'SGD',
+        yearlyValues: [8_000, 8_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0],
+      },
+    ],
+    investments: [
+      {
+        id: 'inv-jpy',
+        name: 'Mesin Presisi Jepang JPY',
+        currency: 'JPY',
+        timingMode: 'upfront',
+        upfrontAmount: 2_000_000,
+        stagedAmounts: [2_000_000, 0, 0],
+        isDepreciable: true,
+        usefulLife: 2,
+        salvageValue: 200_000,
+      },
+    ],
+    opex: [
+      {
+        id: 'opex-sgd',
+        name: 'Dukungan Teknis SGD',
+        currency: 'SGD',
+        yearlyValues: [2_000, 2_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0],
+      },
+    ],
+  };
+
+  const res = calculateFeasibility(globalBasketProject);
+  // Rev Y1 = 10,000 * 18,000 (180M) + 8,000 * 12,500 (100M) = 280,000,000
+  assert.equal(res.cashFlows[1].totalRevenue, 280_000_000);
+  // Opex Y1 = 2,000 * 12,500 = 25,000,000
+  assert.equal(res.cashFlows[1].totalOpex, 25_000_000);
+  // Inv Y0 = 2,000,000 JPY * 110 (220M) + 50M WC = 270,000,000
+  assert.equal(res.cashFlows[0].investmentOutflow, 270_000_000);
+  // Salvage Y2 = 200,000 * 110 = 22,000,000
+  assert.equal(res.cashFlows[2].salvageInflow, 22_000_000);
+
+  // Currency resolver & formatter checks
+  assert.equal(resolveCurrencyRateToIdr('EUR', globalBasketProject.general), eurRate);
+  assert.equal(resolveCurrencyRateToIdr('JPY', globalBasketProject.general), jpyRate);
+  assert.ok(formatDisplayCurrency(18_000_000, 'EUR', globalBasketProject.general).includes('€1,000'));
+  assert.ok(formatDisplayCurrency(12_500_000, 'SGD', globalBasketProject.general).includes('S$1,000'));
+
+  // Validation rejects out-of-range exchangeRates entries
+  const badEur = validateProjectState({
+    ...globalBasketProject,
+    general: {
+      ...globalBasketProject.general,
+      exchangeRates: { ...globalBasketProject.general.exchangeRates, EUR: -10 },
+    },
+  });
+  assert.equal(badEur.hasErrors, true);
+  assert.ok(badEur.general.exchangeRates);
+
+  // Normalization preserves exchangeRates, exchangeRateMode, and foreign item currencies
+  const normalized = normalizeProjectState(globalBasketProject);
+  assert.equal(normalized.general.exchangeRateMode, 'manual');
+  assert.equal(normalized.general.displayCurrency, 'EUR');
+  assert.equal(normalized.general.exchangeRates?.EUR, eurRate);
+  assert.equal(normalized.general.exchangeRates?.JPY, jpyRate);
+  assert.equal(normalized.revenues[1].currency, 'SGD');
+  assert.equal(normalized.investments[0].currency, 'JPY');
+
+  // Excel workbook formulas evaluate identically for JPY/EUR/SGD project
+  await assertWorkbookMatchesFeasibility(globalBasketProject, 'globalBasketProject');
+});
+
+import fs from 'node:fs';
+import { buildInfographicPdfDocument } from './infographicPdfBuilder';
+import { registerPdfCorporateLogos } from './pdfCorporateLogos';
+
+test('buildInfographicPdfDocument generates a valid 2-page PDF across standard, foreign currency, and loss edge cases', () => {
+  registerPdfCorporateLogos({
+    danantara: new Uint8Array(fs.readFileSync('public/assets/aistudio/images_90114be0.png')),
+    ptpn3: new Uint8Array(
+      fs.readFileSync('public/assets/aistudio/Logo_Holding_Perkebunan_Nusantara_III_d2d2e381.png'),
+    ),
+    ptpn1: new Uint8Array(
+      fs.readFileSync(
+        'public/assets/aistudio/ptpn-iii-3-holding-perkebunan-nusantara-pabrik-teh-kelapa-sawit-kopi-karet-tebu-indonesia-logo-ptpn-i_1a7ae7dd.png',
+      ),
+    ),
+  });
+
+  const sample = createSampleProjectState();
+  const sampleResult = calculateFeasibility(sample);
+  const sampleDoc = buildInfographicPdfDocument(sample, sampleResult);
+
+  assert.equal(sampleDoc.getNumberOfPages(), 2);
+  const sampleBytes = new Uint8Array(sampleDoc.output('arraybuffer'));
+  const sampleHeader = new TextDecoder('ascii').decode(sampleBytes.slice(0, 5));
+  assert.equal(sampleHeader, '%PDF-');
+  assert.ok(sampleBytes.byteLength > 50_000);
+
+  // Multi-currency investmentDrivers accuracy + EUR display mode infographic
+  const eurBasket: ProjectState = {
+    general: {
+      projectName: 'Pabrik Komponen Global',
+      duration: 4,
+      baseYear: 2026,
+      discountRate: 11,
+      taxRate: 22,
+      enableLossCarryForward: true,
+      initialWorkingCapital: 100_000_000,
+      returnWorkingCapital: true,
+      usdToIdrRate: 16_000,
+      exchangeRates: { USD: 16_000, EUR: 18_000, JPY: 110 },
+      exchangeRateMode: 'manual',
+      displayCurrency: 'EUR',
+    },
+    revenues: [
+      {
+        id: 'rev-1',
+        name: 'Ekspor Eropa',
+        currency: 'EUR',
+        yearlyValues: [80_000, 90_000, 100_000, 110_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0, 0, 0],
+      },
+    ],
+    investments: [
+      {
+        id: 'inv-jpy',
+        name: 'Mesin Jepang',
+        currency: 'JPY',
+        timingMode: 'upfront',
+        upfrontAmount: 5_000_000,
+        stagedAmounts: [5_000_000, 0, 0, 0, 0],
+        isDepreciable: true,
+        usefulLife: 4,
+        salvageValue: 500_000,
+      },
+    ],
+    opex: [
+      {
+        id: 'opex-1',
+        name: 'Operasional',
+        currency: 'IDR',
+        yearlyValues: [300_000_000, 320_000_000, 340_000_000, 360_000_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0, 0, 0],
+      },
+    ],
+  };
+  const eurResult = calculateFeasibility(eurBasket);
+  const eurMetrics = computeExecutiveMetrics(eurBasket, eurResult);
+  const machineDriver = eurMetrics.investmentDrivers.find((d) => d.id === 'inv-jpy');
+  assert.ok(machineDriver);
+  // 5,000,000 JPY * 110 = 550,000,000 IDR (must be FX-converted!)
+  assert.equal(machineDriver.amount, 550_000_000);
+
+  const eurDoc = buildInfographicPdfDocument(eurBasket, eurResult);
+  assert.equal(eurDoc.getNumberOfPages(), 2);
+  const eurBytes = new Uint8Array(eurDoc.output('arraybuffer'));
+  assert.equal(new TextDecoder('ascii').decode(eurBytes.slice(0, 5)), '%PDF-');
+
+  // Unfeasible / empty notes edge case
+  const lossProject: ProjectState = {
+    general: {
+      projectName: 'Proyek Uji Rugi — Dengan Karakter Khusus ≈ ✓',
+      duration: 3,
+      baseYear: 2026,
+      discountRate: 12,
+      taxRate: 22,
+      enableLossCarryForward: false,
+      initialWorkingCapital: 0,
+      returnWorkingCapital: false,
+    },
+    revenues: [],
+    investments: [
+      {
+        id: 'inv-loss',
+        name: 'Aset Awal',
+        timingMode: 'upfront',
+        upfrontAmount: 500_000_000,
+        stagedAmounts: [500_000_000, 0, 0, 0],
+        isDepreciable: false,
+        usefulLife: 3,
+        salvageValue: 0,
+      },
+    ],
+    opex: [
+      {
+        id: 'opex-loss',
+        name: 'Biaya Tetap',
+        yearlyValues: [100_000_000, 100_000_000, 100_000_000],
+        hasManualPerYearEdits: false,
+        applyEscalationToManual: false,
+        escalationMode: 'none',
+        fixedEscalationRate: 0,
+        customEscalationRates: [0, 0, 0],
+      },
+    ],
+  };
+  const lossResult = calculateFeasibility(lossProject);
+  assert.equal(lossResult.overallFeasible, false);
+  const lossDoc = buildInfographicPdfDocument(lossProject, lossResult);
+  assert.equal(lossDoc.getNumberOfPages(), 2);
+  const lossBytes = new Uint8Array(lossDoc.output('arraybuffer'));
+  assert.equal(new TextDecoder('ascii').decode(lossBytes.slice(0, 5)), '%PDF-');
+});
+
+
 

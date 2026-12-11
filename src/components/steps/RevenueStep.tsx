@@ -1,5 +1,5 @@
 import React from 'react';
-import type { OperatingLineItem } from '../../types/feasibility';
+import type { ForeignCurrencyCode, OperatingLineItem } from '../../types/feasibility';
 import { OperatingItemsEditor } from '../OperatingItemsEditor';
 
 interface RevenueStepProps {
@@ -7,6 +7,8 @@ interface RevenueStepProps {
   duration: number;
   baseYear: number;
   errors: Record<string, string[]>;
+  usdToIdrRate?: number;
+  exchangeRates?: Partial<Record<ForeignCurrencyCode, number>>;
   onChange: (revenues: OperatingLineItem[]) => void;
 }
 
@@ -15,6 +17,8 @@ export const RevenueStep: React.FC<RevenueStepProps> = ({
   duration,
   baseYear,
   errors,
+  usdToIdrRate,
+  exchangeRates,
   onChange,
 }) => {
   return (
@@ -35,6 +39,8 @@ export const RevenueStep: React.FC<RevenueStepProps> = ({
       onChange={onChange}
       unitPriceLabel="Harga Jual Satuan (Rp)"
       unitPlaceholder="cup, porsi, unit, pelanggan"
+      usdToIdrRate={usdToIdrRate}
+      exchangeRates={exchangeRates}
     />
   );
 };

@@ -27,6 +27,8 @@ import {
   Receipt,
   ShieldAlert,
   Pencil,
+  Presentation,
+  Sparkles,
 } from 'lucide-react';
 import type {
   CustomChartConfig,
@@ -35,7 +37,12 @@ import type {
   RiskLevel,
 } from '../../types/feasibility';
 import { calculateSensitivityResult } from '../../utils/feasibilityEngine';
-import { exportToCsv, exportToExcel, exportToPdf } from '../../utils/exportUtils';
+import {
+  exportInfographicToPdf,
+  exportToCsv,
+  exportToExcel,
+  exportToPdf,
+} from '../../utils/exportUtils';
 import { formatIndex, formatPercent, formatRupiah } from '../../utils/formatters';
 import { InfoTooltip } from '../InfoTooltip';
 import { ScenarioComparisonSection } from '../ScenarioComparisonSection';
@@ -54,6 +61,7 @@ interface ResultsAnalysisStepProps {
   onNavigateStep: (step: number) => void;
   onChangeCustomCharts: (charts: CustomChartConfig[]) => void;
   chartBuilderOpenSignal?: number;
+  onOpenPitchView?: () => void;
 }
 
 export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
@@ -63,6 +71,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   onNavigateStep,
   onChangeCustomCharts,
   chartBuilderOpenSignal = 0,
+  onOpenPitchView,
 }) => {
   const [revenueDeltaPct, setRevenueDeltaPct] = useState<number>(0);
   const [opexDeltaPct, setOpexDeltaPct] = useState<number>(0);
@@ -78,9 +87,23 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
     window.setTimeout(() => setExportMessage(null), 4000);
   };
 
-  const handleDownloadPdf = () => {
-    exportToPdf(state, result);
-    setExportMessage('Laporan PDF berhasil dibuat dan diunduh.');
+  const handleDownloadPdf = async () => {
+    try {
+      await exportToPdf(state, result);
+      setExportMessage('Laporan PDF berhasil dibuat dan diunduh.');
+    } catch {
+      setExportMessage('Gagal membuat file PDF. Silakan coba lagi.');
+    }
+    window.setTimeout(() => setExportMessage(null), 4000);
+  };
+
+  const handleDownloadInfographicPdf = async () => {
+    try {
+      await exportInfographicToPdf(state, result);
+      setExportMessage('Infografis PDF visual (2 halaman) berhasil dibuat dan diunduh.');
+    } catch {
+      setExportMessage('Gagal membuat Infografis PDF. Silakan coba lagi.');
+    }
     window.setTimeout(() => setExportMessage(null), 4000);
   };
 
@@ -96,13 +119,13 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       window.print();
       if (inIframe) {
         setExportMessage(
-          'Jika dialog cetak tidak muncul di pratinjau, gunakan tombol "Unduh PDF" di samping.',
+          'Jika dialog cetak tidak muncul di pratinjau, gunakan tombol "Infografis PDF" atau "Laporan PDF" di samping.',
         );
         window.setTimeout(() => setExportMessage(null), 5000);
       }
     } catch {
       setExportMessage(
-        'Browser membatasi cetak langsung; gunakan tombol "Unduh PDF" untuk menyimpan laporan.',
+        'Browser membatasi cetak langsung; gunakan tombol "Infografis PDF" atau "Laporan PDF" untuk menyimpan laporan.',
       );
       window.setTimeout(() => setExportMessage(null), 5000);
     }
@@ -251,6 +274,16 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onOpenPitchView && (
+                  <button
+                    type="button"
+                    onClick={onOpenPitchView}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#1C1C1E]/80 backdrop-blur-md text-white text-xs font-semibold hover:bg-black/80 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Presentation className="w-4 h-4 text-[#64D2FF]" aria-hidden="true" />
+                    <span>Presentasi</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleDownloadExcel}
@@ -269,11 +302,19 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={handleDownloadInfographicPdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#FFFBEB] text-[#92400E] text-xs font-semibold hover:bg-[#FEF3C7] shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-[#D97706]" aria-hidden="true" />
+                  <span>Infografis PDF</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleDownloadPdf}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white/95 text-[#1C1C1E] text-xs font-semibold hover:bg-white active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FileText className="w-4 h-4 text-[#C81E1E]" aria-hidden="true" />
-                  <span>Unduh PDF</span>
+                  <span>Laporan PDF</span>
                 </button>
                 <button
                   type="button"

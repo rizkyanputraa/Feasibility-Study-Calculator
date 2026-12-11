@@ -1,4 +1,5 @@
 import type {
+  CurrencyCode,
   FeasibilityResult,
   InvestmentItem,
   IrrResult,
@@ -11,7 +12,28 @@ import type {
   ValidationErrors,
   YearlyCashFlow,
 } from '../types/feasibility.ts';
+import {
+  DEFAULT_EXCHANGE_RATES,
+  FOREIGN_CURRENCIES,
+  resolveCurrencyRateToIdr,
+  type ExchangeRateSourceInput,
+} from './currencies.ts';
 import { formatIndex, formatPercent, formatRupiah } from './formatters.ts';
+
+export const DEFAULT_USD_TO_IDR_RATE = DEFAULT_EXCHANGE_RATES.USD;
+
+export function resolveUsdToIdrRate(rate?: number): number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+    ? rate
+    : DEFAULT_USD_TO_IDR_RATE;
+}
+
+export function getCurrencyMultiplier(
+  currency: CurrencyCode | undefined,
+  rateSource?: ExchangeRateSourceInput,
+): number {
+  return resolveCurrencyRateToIdr(currency, rateSource);
+}
 
 /**
  * Ensures an array of numbers has exact target length, padding with fillValue.
@@ -39,6 +61,7 @@ export function computeEscalatedSeries(
   item: OperatingLineItem,
   duration: number,
   sensitivityMultiplier = 1,
+  currencyMultiplier = 1,
 ): number[] {
   const result = new Array<number>(duration);
   const shouldEscalate =
@@ -46,6 +69,8 @@ export function computeEscalatedSeries(
     (!item.hasManualPerYearEdits || item.applyEscalationToManual);
 
   let cumulativeFactor = 1;
+  const safeCurrencyMult =
+    Number.isFinite(currencyMultiplier) && currencyMultiplier > 0 ? currencyMultiplier : 1;
 
   for (let t = 1; t <= duration; t++) {
     const idx = t - 1;
@@ -61,7 +86,10 @@ export function computeEscalatedSeries(
       cumulativeFactor *= Math.max(0, 1 + rate / 100);
     }
 
-    const effective = (shouldEscalate ? rawBase * cumulativeFactor : rawBase) * sensitivityMultiplier;
+    const effective =
+      (shouldEscalate ? rawBase * cumulativeFactor : rawBase) *
+      sensitivityMultiplier *
+      safeCurrencyMult;
     result[idx] = effective;
   }
 
@@ -72,25 +100,34 @@ export function computeEscalatedSeries(
  * Computes straight-line depreciation schedule for Year 0 .. Year duration (length = duration + 1).
  * Year 0 always has 0 depreciation.
  */
-export function computeItemDepreciation(item: InvestmentItem, duration: number): {
+export function computeItemDepreciation(
+  item: InvestmentItem,
+  duration: number,
+  currencyMultiplier = 1,
+): {
   depreciationByYear: number[];
   investmentOutflowByYear: number[];
   totalSalvageAtEnd: number;
 } {
   const depreciationByYear = new Array<number>(duration + 1).fill(0);
   const investmentOutflowByYear = new Array<number>(duration + 1).fill(0);
+  const safeCurrencyMult =
+    Number.isFinite(currencyMultiplier) && currencyMultiplier > 0 ? currencyMultiplier : 1;
 
   if (item.timingMode === 'upfront') {
-    investmentOutflowByYear[0] = Math.max(0, Number.isFinite(item.upfrontAmount) ? item.upfrontAmount : 0);
+    investmentOutflowByYear[0] =
+      Math.max(0, Number.isFinite(item.upfrontAmount) ? item.upfrontAmount : 0) * safeCurrencyMult;
   } else {
     for (let t = 0; t <= duration; t++) {
       const amt = item.stagedAmounts[t];
-      investmentOutflowByYear[t] = Math.max(0, Number.isFinite(amt) ? amt : 0);
+      investmentOutflowByYear[t] =
+        Math.max(0, Number.isFinite(amt) ? amt : 0) * safeCurrencyMult;
     }
   }
 
   const totalCost = investmentOutflowByYear.reduce((sum, val) => sum + val, 0);
-  const salvage = Math.max(0, Number.isFinite(item.salvageValue) ? item.salvageValue : 0);
+  const salvage =
+    Math.max(0, Number.isFinite(item.salvageValue) ? item.salvageValue : 0) * safeCurrencyMult;
   const effectiveSalvage = Math.min(totalCost, salvage);
   const usefulLife = Math.max(1, Math.round(Number.isFinite(item.usefulLife) ? item.usefulLife : 1));
 
@@ -366,22 +403,36 @@ export function calculateFeasibility(
   const revenueMultiplier = options?.revenueMultiplier ?? 1;
   const opexMultiplier = options?.opexMultiplier ?? 1;
 
-  // Precompute escalated series for revenues and opex (Years 1..duration)
+  // Precompute escalated series for revenues and opex (Years 1..duration, converted to IDR)
   const revenueSchedules = state.revenues.map((item) => ({
     id: item.id,
     name: item.name || 'Sumber Pendapatan',
-    values: computeEscalatedSeries(item, duration, revenueMultiplier),
+    values: computeEscalatedSeries(
+      item,
+      duration,
+      revenueMultiplier,
+      getCurrencyMultiplier(item.currency, state.general),
+    ),
   }));
 
   const opexSchedules = state.opex.map((item) => ({
     id: item.id,
     name: item.name || 'Biaya Operasional',
-    values: computeEscalatedSeries(item, duration, opexMultiplier),
+    values: computeEscalatedSeries(
+      item,
+      duration,
+      opexMultiplier,
+      getCurrencyMultiplier(item.currency, state.general),
+    ),
   }));
 
-  // Precompute investments & depreciation (Years 0..duration)
+  // Precompute investments & depreciation (Years 0..duration, converted to IDR)
   const investmentSchedules = state.investments.map((item) =>
-    computeItemDepreciation(item, duration),
+    computeItemDepreciation(
+      item,
+      duration,
+      getCurrencyMultiplier(item.currency, state.general),
+    ),
   );
 
   const totalSalvageAtEnd = investmentSchedules.reduce((sum, s) => sum + s.totalSalvageAtEnd, 0);
@@ -648,6 +699,24 @@ export function validateProjectState(state: ProjectState): ValidationErrors {
     const rate = state.general.revenueSharingRate ?? 0;
     if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
       general.revenueSharingRate = 'Persentase revenue sharing harus antara 0% hingga 100%.';
+    }
+  }
+  if (state.general.usdToIdrRate !== undefined) {
+    const fx = state.general.usdToIdrRate;
+    if (!Number.isFinite(fx) || fx <= 0 || fx > 1_000_000) {
+      general.usdToIdrRate = 'Kurs USD ke IDR harus lebih besar dari Rp 0.';
+    }
+  }
+  if (state.general.exchangeRates) {
+    for (const code of FOREIGN_CURRENCIES) {
+      const rate = state.general.exchangeRates[code];
+      if (rate !== undefined && (!Number.isFinite(rate) || rate <= 0 || rate > 1_000_000)) {
+        general.exchangeRates = `Kurs ${code} ke IDR harus berada di antara Rp 1 hingga Rp 1.000.000.`;
+        if (code === 'USD' && !general.usdToIdrRate) {
+          general.usdToIdrRate = 'Kurs USD ke IDR harus lebih besar dari Rp 0.';
+        }
+        break;
+      }
     }
   }
 
