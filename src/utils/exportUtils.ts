@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { FeasibilityResult, OperatingLineItem, ProjectState } from '../types/feasibility';
@@ -98,12 +97,20 @@ export function exportToCsv(state: ProjectState, result: FeasibilityResult): voi
   URL.revokeObjectURL(url);
 }
 
-export function exportToExcel(state: ProjectState, result: FeasibilityResult): void {
+export async function exportToExcel(state: ProjectState, result: FeasibilityResult): Promise<void> {
   const workbook = buildFeasibilityExcelWorkbook(state, result);
-  XLSX.writeFile(
-    workbook,
-    `${sanitizeFileSlug(state.general.projectName)}-kertas-kerja-kelayakan.xlsx`,
-  );
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${sanitizeFileSlug(state.general.projectName)}-kertas-kerja-kelayakan.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 function getLastAutoTableFinalY(doc: jsPDF, fallback: number): number {

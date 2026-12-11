@@ -130,9 +130,13 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
     return `Thn ${nearestYear}`;
   }, [result.simplePayback, state.general.duration]);
 
-  const handleDownloadExcel = () => {
-    exportToExcel(state, result);
-    setExportNotice('Kertas kerja Excel (6 sheet) diunduh.');
+  const handleDownloadExcel = async () => {
+    try {
+      await exportToExcel(state, result);
+      setExportNotice('Kertas kerja Excel (6 sheet) diunduh.');
+    } catch {
+      setExportNotice('Gagal membuat file Excel. Silakan coba lagi.');
+    }
     window.setTimeout(() => setExportNotice(null), 3500);
   };
 

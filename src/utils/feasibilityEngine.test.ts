@@ -809,15 +809,32 @@ function createWorkbookEvaluator(wb: XLSX.WorkBook) {
   return { evalCell };
 }
 
-function assertWorkbookMatchesFeasibility(state: ProjectState, label: string) {
+async function assertWorkbookMatchesFeasibility(state: ProjectState, label: string) {
   const result = calculateFeasibility(state);
   const rawWb = buildFeasibilityExcelWorkbook(state, result);
-  const buf = XLSX.write(rawWb, { type: 'buffer', bookType: 'xlsx' });
+  const buf = Buffer.from(await rawWb.xlsx.writeBuffer());
   const wb = XLSX.read(buf, { type: 'buffer', cellFormula: true });
   const { evalCell } = createWorkbookEvaluator(wb);
 
   const summarySheet = '1. Ringkasan Eksekutif';
   const cfSheet = '5. Proyeksi Arus Kas';
+
+  assert.deepEqual(
+    rawWb.worksheets.map((ws) => ws.name),
+    [
+      '1. Ringkasan Eksekutif',
+      '2. Rincian Pendapatan',
+      '3. Investasi & Penyusutan',
+      '4. Biaya Operasional',
+      '5. Proyeksi Arus Kas',
+      '6. Skenario & Sensitivitas',
+    ],
+    `${label}: sheet order mismatch`,
+  );
+  // Ensure banner & table headers have non-plain fills/fonts/borders
+  const summaryWsRaw = rawWb.getWorksheet(summarySheet)!;
+  assert.ok(summaryWsRaw.getCell('A1').fill, `${label}: banner should be styled`);
+  assert.ok(summaryWsRaw.getCell('A5').border?.bottom, `${label}: table header should have border`);
 
   // Evaluate EVERY formula cell across all 6 sheets to catch any #REF!, #DIV/0!, #NUM!, NaN
   for (const name of wb.SheetNames) {
@@ -909,12 +926,12 @@ function assertWorkbookMatchesFeasibility(state: ProjectState, label: string) {
   });
 }
 
-test('Excel workbook formulas match calculateFeasibility across samples, unit pricing, loss carry-forward, and edge cases', () => {
+test('Excel workbook formulas match calculateFeasibility across samples, unit pricing, loss carry-forward, and edge cases', async () => {
   const sample1 = createSampleProjectState();
-  assertWorkbookMatchesFeasibility(sample1, 'sample1');
+  await assertWorkbookMatchesFeasibility(sample1, 'sample1');
 
   const sample2 = createAlternativeSampleProjectState();
-  assertWorkbookMatchesFeasibility(sample2, 'sample2');
+  await assertWorkbookMatchesFeasibility(sample2, 'sample2');
 
   // Complex project: unit pricing (daily/monthly), staged CapEx, loss carry-forward, revenue sharing, manual escalation
   const complexState: ProjectState = {
@@ -1029,7 +1046,7 @@ test('Excel workbook formulas match calculateFeasibility across samples, unit pr
       },
     ],
   };
-  assertWorkbookMatchesFeasibility(complexState, 'complexState');
+  await assertWorkbookMatchesFeasibility(complexState, 'complexState');
 
   // Edge case: 1-year project & negative IRR or unachieved payback
   const oneYearLoss: ProjectState = {
@@ -1038,7 +1055,7 @@ test('Excel workbook formulas match calculateFeasibility across samples, unit pr
     revenues: [{ ...complexState.revenues[1], yearlyValues: [100_000_000] }],
     opex: [{ ...complexState.opex[0], inputMode: 'direct', yearlyValues: [40_000_000] }],
   };
-  assertWorkbookMatchesFeasibility(oneYearLoss, 'oneYearLoss');
+  await assertWorkbookMatchesFeasibility(oneYearLoss, 'oneYearLoss');
 
   // Legacy unsynced unit_price item (toggled without entering unitPrice/volumes)
   const unsyncedLegacy: ProjectState = {
@@ -1051,12 +1068,12 @@ test('Excel workbook formulas match calculateFeasibility across samples, unit pr
     ),
   };
   // Even before normalizeProjectState, Excel workbook matches calculateFeasibility!
-  assertWorkbookMatchesFeasibility(unsyncedLegacy, 'unsyncedLegacy-raw');
+  await assertWorkbookMatchesFeasibility(unsyncedLegacy, 'unsyncedLegacy-raw');
   // And normalizeProjectState heals legacy unsynced items cleanly back to direct mode
   const healed = normalizeProjectState(unsyncedLegacy);
   assert.equal(healed.revenues[0].inputMode, 'direct');
   assert.equal(healed.investments[0].inputMode, 'direct');
-  assertWorkbookMatchesFeasibility(healed, 'unsyncedLegacy-healed');
+  await assertWorkbookMatchesFeasibility(healed, 'unsyncedLegacy-healed');
 });
 
 import {

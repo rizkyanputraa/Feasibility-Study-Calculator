@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import type {
   FeasibilityResult,
   InvestmentItem,
@@ -24,56 +24,213 @@ const SHEET_OPEX = '4. Biaya Operasional';
 const SHEET_CASHFLOW = '5. Proyeksi Arus Kas';
 const SHEET_SCENARIO = '6. Skenario & Sensitivitas';
 
-const FMT_IDR = '"Rp "#,##0;-"Rp "#,##0;"-"';
+const FMT_IDR = '"Rp "#,##0;[Red]-"Rp "#,##0;"-"';
 const FMT_NUM = '#,##0;-#,##0;"0"';
 const FMT_QTY = '#,##0.##;-#,##0.##;"0"';
 const FMT_PCT = '0.00%';
 const FMT_IDX = '0.00"x"';
 const FMT_DF = '0.0000';
 
-type CellInput =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | XLSX.CellObject;
+const FONT_NAME = 'Calibri';
+
+interface SheetTheme {
+  tabArgb: string;
+  bannerBg: string;
+  subBannerBg: string;
+  accent: string;
+  sectionBg: string;
+  tableHeaderBg: string;
+  totalBg: string;
+  subtotalBg: string;
+}
+
+const THEMES: Record<
+  'summary' | 'revenue' | 'investment' | 'opex' | 'cashflow' | 'scenario',
+  SheetTheme
+> = {
+  summary: {
+    tabArgb: 'FF0F172A',
+    bannerBg: 'FF0F172A',
+    subBannerBg: 'FFF1F5F9',
+    accent: 'FF0284C7',
+    sectionBg: 'FFE0F2FE',
+    tableHeaderBg: 'FF1E293B',
+    totalBg: 'FFCCFBF1',
+    subtotalBg: 'FFF1F5F9',
+  },
+  revenue: {
+    tabArgb: 'FF059669',
+    bannerBg: 'FF064E3B',
+    subBannerBg: 'FFECFDF5',
+    accent: 'FF059669',
+    sectionBg: 'FFD1FAE5',
+    tableHeaderBg: 'FF065F46',
+    totalBg: 'FFD1FAE5',
+    subtotalBg: 'FFECFDF5',
+  },
+  investment: {
+    tabArgb: 'FFD97706',
+    bannerBg: 'FF78350F',
+    subBannerBg: 'FFFFFBEB',
+    accent: 'FFD97706',
+    sectionBg: 'FFFDE68A',
+    tableHeaderBg: 'FF92400E',
+    totalBg: 'FFFDE68A',
+    subtotalBg: 'FFFEF3C7',
+  },
+  opex: {
+    tabArgb: 'FF4F46E5',
+    bannerBg: 'FF312E81',
+    subBannerBg: 'FFEEF2FF',
+    accent: 'FF4F46E5',
+    sectionBg: 'FFE0E7FF',
+    tableHeaderBg: 'FF3730A3',
+    totalBg: 'FFE0E7FF',
+    subtotalBg: 'FFEEF2FF',
+  },
+  cashflow: {
+    tabArgb: 'FF0D9488',
+    bannerBg: 'FF134E4A',
+    subBannerBg: 'FFF0FDFA',
+    accent: 'FF0D9488',
+    sectionBg: 'FFCCFBF1',
+    tableHeaderBg: 'FF0F172A',
+    totalBg: 'FFCCFBF1',
+    subtotalBg: 'FFF1F5F9',
+  },
+  scenario: {
+    tabArgb: 'FF7C3AED',
+    bannerBg: 'FF4C1D95',
+    subBannerBg: 'FFF5F3FF',
+    accent: 'FF7C3AED',
+    sectionBg: 'FFEDE9FE',
+    tableHeaderBg: 'FF5B21B6',
+    totalBg: 'FFEDE9FE',
+    subtotalBg: 'FFF5F3FF',
+  },
+};
+
+type CellAlign = 'left' | 'center' | 'right';
+type CellRole =
+  | 'plain'
+  | 'data'
+  | 'input'
+  | 'muted'
+  | 'ref'
+  | 'subtotal'
+  | 'total'
+  | 'hero'
+  | 'inflow'
+  | 'badgeGood'
+  | 'badgeBad'
+  | 'badgeWarn'
+  | 'badgeNeutral'
+  | 'paramLabel'
+  | 'paramInput';
+
+interface StyledCellSpec {
+  kind: 'num' | 'fml' | 'strFml' | 'str' | 'bool';
+  v: number | string | boolean;
+  f?: string;
+  z?: string;
+  role?: CellRole;
+  align?: CellAlign;
+  bold?: boolean;
+  italic?: boolean;
+  wrap?: boolean;
+  indent?: number;
+  fillArgb?: string;
+  fontArgb?: string;
+  borderArgb?: string;
+  borderMedium?: boolean;
+}
+
+type CellInput = string | number | boolean | null | undefined | StyledCellSpec;
+
+function encodeCol(c: number): string {
+  let n = c + 1;
+  let s = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    s = String.fromCharCode(65 + rem) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
+function encodeCell(r: number, c: number): string {
+  return `${encodeCol(c)}${r + 1}`;
+}
 
 function qSheet(sheetName: string): string {
   return `'${sheetName.replace(/'/g, "''")}'`;
 }
 
 function ref(r: number, c: number, sheetName?: string): string {
-  const addr = XLSX.utils.encode_cell({ r, c });
+  const addr = encodeCell(r, c);
   return sheetName ? `${qSheet(sheetName)}!${addr}` : addr;
 }
 
 function range(r1: number, c1: number, r2: number, c2: number, sheetName?: string): string {
-  const start = XLSX.utils.encode_cell({ r: r1, c: c1 });
-  const end = XLSX.utils.encode_cell({ r: r2, c: c2 });
+  const start = encodeCell(r1, c1);
+  const end = encodeCell(r2, c2);
   return sheetName ? `${qSheet(sheetName)}!${start}:${end}` : `${start}:${end}`;
 }
 
-function numCell(v: number, z = FMT_IDR): XLSX.CellObject {
+function numCell(
+  v: number,
+  z = FMT_IDR,
+  opts?: Partial<StyledCellSpec>,
+): StyledCellSpec {
   const safe = Number.isFinite(v) ? v : 0;
-  return { t: 'n', v: safe, z };
+  return { kind: 'num', v: safe, z, ...opts };
 }
 
-function fmlCell(f: string, v: number, z = FMT_IDR): XLSX.CellObject {
+function fmlCell(
+  f: string,
+  v: number,
+  z = FMT_IDR,
+  opts?: Partial<StyledCellSpec>,
+): StyledCellSpec {
   const safe = Number.isFinite(v) ? v : 0;
-  return { t: 'n', f: f.startsWith('=') ? f.slice(1) : f, v: safe, z };
+  return {
+    kind: 'fml',
+    f: f.startsWith('=') ? f.slice(1) : f,
+    v: safe,
+    z,
+    ...opts,
+  };
 }
 
-function strFmlCell(f: string, v: string): XLSX.CellObject {
-  return { t: 's', f: f.startsWith('=') ? f.slice(1) : f, v };
+function strFmlCell(
+  f: string,
+  v: string,
+  opts?: Partial<StyledCellSpec>,
+): StyledCellSpec {
+  return {
+    kind: 'strFml',
+    f: f.startsWith('=') ? f.slice(1) : f,
+    v,
+    ...opts,
+  };
 }
 
-function pctCell(pctValue: number): XLSX.CellObject {
+function pctCell(pctValue: number, opts?: Partial<StyledCellSpec>): StyledCellSpec {
   const safe = Number.isFinite(pctValue) ? pctValue / 100 : 0;
-  return { t: 'n', v: safe, z: FMT_PCT };
+  return { kind: 'num', v: safe, z: FMT_PCT, ...opts };
 }
 
-function sumRangeFormula(r1: number, c1: number, r2: number, c2: number, sheetName?: string): string {
+function styledStr(v: string, opts?: Partial<StyledCellSpec>): StyledCellSpec {
+  return { kind: 'str', v, ...opts };
+}
+
+function sumRangeFormula(
+  r1: number,
+  c1: number,
+  r2: number,
+  c2: number,
+  sheetName?: string,
+): string {
   return `SUM(${range(r1, c1, r2, c2, sheetName)})`;
 }
 
@@ -83,91 +240,507 @@ function sumCellListFormula(refs: string[]): string {
   return `SUM(${refs.join(',')})`;
 }
 
-class SheetBuilder {
-  private ws: XLSX.WorkSheet = {};
-  private merges: XLSX.Range[] = [];
-  private rowsMeta: XLSX.RowInfo[] = [];
+function estimateWrappedHeight(text: string, approxCharsPerLine: number, minPt = 22): number {
+  const lines = text
+    .split(/\r?\n/)
+    .reduce((sum, seg) => sum + Math.max(1, Math.ceil(seg.length / Math.max(12, approxCharsPerLine))), 0);
+  return Math.max(minPt, lines * 15 + 10);
+}
+
+function thinBorder(argb = 'FFCBD5E1'): Partial<ExcelJS.Border> {
+  return { style: 'thin', color: { argb } };
+}
+
+function mediumBorder(argb = 'FF64748B'): Partial<ExcelJS.Border> {
+  return { style: 'medium', color: { argb } };
+}
+
+function doubleBorder(argb = 'FF0F172A'): Partial<ExcelJS.Border> {
+  return { style: 'double', color: { argb } };
+}
+
+function solidFill(argb: string): ExcelJS.Fill {
+  return {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb },
+  };
+}
+
+interface RowApplyOptions {
+  rowRole?:
+    | 'tableHeader'
+    | 'data'
+    | 'helper'
+    | 'itemHeader'
+    | 'subtotal'
+    | 'total'
+    | 'hero'
+    | 'inflow'
+    | 'paramBar'
+    | 'plain';
+  zebraIndex?: number;
+  heightPt?: number;
+  defaultAlignFromCol?: number;
+}
+
+class StyledSheetBuilder {
+  private ws: ExcelJS.Worksheet;
+  private theme: SheetTheme;
   private currentRow = 0;
   private maxCol = 0;
+  private colMeasuredWidths: number[] = [];
+
+  constructor(wb: ExcelJS.Workbook, sheetName: string, theme: SheetTheme) {
+    this.theme = theme;
+    const sheetOptions: Partial<ExcelJS.AddWorksheetOptions> = {
+      properties: {
+        tabColor: { argb: theme.tabArgb },
+      },
+      views: [{ showGridLines: false }],
+      pageSetup: {
+        orientation: 'landscape',
+        paperSize: 9,
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 0,
+        margins: {
+          left: 0.35,
+          right: 0.35,
+          top: 0.45,
+          bottom: 0.45,
+          header: 0.25,
+          footer: 0.25,
+        },
+      },
+    };
+    const existing = wb.getWorksheet(sheetName);
+    if (existing) {
+      this.ws = existing;
+      this.ws.properties.tabColor = { argb: theme.tabArgb };
+      this.ws.views = [{ showGridLines: false }];
+      this.ws.pageSetup = sheetOptions.pageSetup!;
+    } else {
+      this.ws = wb.addWorksheet(sheetName, sheetOptions);
+    }
+  }
 
   get nextRow(): number {
     return this.currentRow;
   }
 
-  setCell(r: number, c: number, input: CellInput): void {
-    if (input === null || input === undefined) return;
-    const addr = XLSX.utils.encode_cell({ r, c });
-    let cell: XLSX.CellObject;
-    if (typeof input === 'object' && 't' in input) {
-      cell = input;
-    } else if (typeof input === 'number') {
-      cell = numCell(input, FMT_NUM);
-    } else if (typeof input === 'boolean') {
-      cell = { t: 'b', v: input };
-    } else {
-      cell = { t: 's', v: String(input) };
+  private trackWidth(c: number, spec: StyledCellSpec): void {
+    let est = 8;
+    if (spec.kind === 'str' || spec.kind === 'strFml') {
+      const text = String(spec.v ?? '');
+      const firstLine = text.split('\n').reduce((m, line) => Math.max(m, line.length), 0);
+      est = spec.wrap ? Math.min(48, firstLine + 3) : firstLine + 3;
+    } else if (spec.kind === 'num' || spec.kind === 'fml') {
+      const n = Number(spec.v ?? 0);
+      if (spec.z === FMT_IDR) {
+        const formattedLen = `Rp ${Math.round(Math.abs(n)).toLocaleString('id-ID')}`.length + (n < 0 ? 1 : 0);
+        est = formattedLen + 3;
+      } else if (spec.z === FMT_PCT) {
+        est = 10;
+      } else if (spec.z === FMT_IDX || spec.z === FMT_DF) {
+        est = 11;
+      } else {
+        est = String(Math.round(n)).length + 4;
+      }
     }
-    this.ws[addr] = cell;
+    if ((this.colMeasuredWidths[c] ?? 0) < est) {
+      this.colMeasuredWidths[c] = est;
+    }
+  }
+
+  private toSpec(input: CellInput): StyledCellSpec | null {
+    if (input === null || input === undefined) return null;
+    if (typeof input === 'object' && 'kind' in input) return input;
+    if (typeof input === 'number') return numCell(input, FMT_NUM);
+    if (typeof input === 'boolean') return { kind: 'bool', v: input };
+    return { kind: 'str', v: String(input) };
+  }
+
+  private applyCellStyle(
+    cell: ExcelJS.Cell,
+    c: number,
+    spec: StyledCellSpec,
+    rowOpts?: RowApplyOptions,
+  ): void {
+    const role = spec.role ?? (rowOpts?.rowRole === 'helper' ? 'muted' : 'data');
+    const rowRole = rowOpts?.rowRole ?? 'data';
+    const isNumeric = spec.kind === 'num' || spec.kind === 'fml';
+    const defaultAlign: CellAlign =
+      spec.align ??
+      (isNumeric
+        ? 'right'
+        : rowOpts?.defaultAlignFromCol !== undefined && c >= rowOpts.defaultAlignFromCol
+          ? 'right'
+          : 'left');
+
+    if (rowRole === 'tableHeader') {
+      cell.fill = solidFill(spec.fillArgb ?? this.theme.tableHeaderBg);
+      cell.font = {
+        name: FONT_NAME,
+        size: 10,
+        bold: true,
+        color: { argb: spec.fontArgb ?? 'FFFFFFFF' },
+      };
+      cell.alignment = {
+        horizontal: spec.align ?? (c >= (rowOpts?.defaultAlignFromCol ?? 99) ? 'right' : 'left'),
+        vertical: 'middle',
+        wrapText: true,
+      };
+      cell.border = {
+        top: mediumBorder(this.theme.tableHeaderBg),
+        bottom: mediumBorder(this.theme.accent),
+        left: thinBorder('FF475569'),
+        right: thinBorder('FF475569'),
+      };
+      return;
+    }
+
+    if (rowRole === 'paramBar') {
+      const isParamInput = role === 'paramInput';
+      cell.fill = solidFill(isParamInput ? 'FFEFF6FF' : 'FFF8FAFC');
+      cell.font = {
+        name: FONT_NAME,
+        size: 10,
+        bold: isParamInput || role === 'paramLabel',
+        color: { argb: isParamInput ? 'FF1D4ED8' : 'FF0F172A' },
+      };
+      cell.alignment = {
+        horizontal: spec.align ?? (isNumeric ? 'right' : 'left'),
+        vertical: 'middle',
+      };
+      cell.border = {
+        top: thinBorder(isParamInput ? 'FF93C5FD' : 'FFCBD5E1'),
+        bottom: thinBorder(isParamInput ? 'FF93C5FD' : 'FFCBD5E1'),
+        left: thinBorder(isParamInput ? 'FF93C5FD' : 'FFCBD5E1'),
+        right: thinBorder(isParamInput ? 'FF93C5FD' : 'FFCBD5E1'),
+      };
+      return;
+    }
+
+    // Default row fill
+    const isEven = (rowOpts?.zebraIndex ?? 0) % 2 === 0;
+    let fillArgb = isEven ? 'FFFFFFFF' : 'FFF8FAFC';
+    let fontArgb = 'FF0F172A';
+    let bold = spec.bold ?? false;
+    let italic = spec.italic ?? false;
+    let fontSize = 10;
+    let border: Partial<ExcelJS.Borders> = {
+      top: thinBorder('FFE2E8F0'),
+      bottom: thinBorder('FFE2E8F0'),
+      left: thinBorder('FFE2E8F0'),
+      right: thinBorder('FFE2E8F0'),
+    };
+
+    if (rowRole === 'helper') {
+      fillArgb = 'FFFAFAFA';
+      fontArgb = 'FF64748B';
+      italic = true;
+      fontSize = 9.5;
+    } else if (rowRole === 'itemHeader') {
+      fillArgb = 'FFF8FAFC';
+      bold = c === 0 ? true : bold;
+      border = {
+        top: mediumBorder('FF94A3B8'),
+        bottom: thinBorder('FFE2E8F0'),
+        left: thinBorder('FFE2E8F0'),
+        right: thinBorder('FFE2E8F0'),
+      };
+    } else if (rowRole === 'subtotal') {
+      fillArgb = this.theme.subtotalBg;
+      bold = true;
+      border = {
+        top: thinBorder('FF64748B'),
+        bottom: thinBorder('FF64748B'),
+        left: thinBorder('FFCBD5E1'),
+        right: thinBorder('FFCBD5E1'),
+      };
+    } else if (rowRole === 'total') {
+      fillArgb = this.theme.totalBg;
+      bold = true;
+      fontSize = 10.5;
+      border = {
+        top: thinBorder('FF0F172A'),
+        bottom: doubleBorder('FF0F172A'),
+        left: thinBorder('FFCBD5E1'),
+        right: thinBorder('FFCBD5E1'),
+      };
+    } else if (rowRole === 'hero') {
+      fillArgb = 'FFD1FAE5';
+      fontArgb = 'FF064E3B';
+      bold = true;
+      fontSize = 10.5;
+      border = {
+        top: mediumBorder('FF059669'),
+        bottom: doubleBorder('FF065F46'),
+        left: thinBorder('FFA7F3D0'),
+        right: thinBorder('FFA7F3D0'),
+      };
+    } else if (rowRole === 'inflow') {
+      fillArgb = 'FFECFDF5';
+      fontArgb = 'FF065F46';
+    }
+
+    // Cell-level role overrides
+    if (role === 'input') {
+      fillArgb = 'FFEFF6FF';
+      fontArgb = 'FF1D4ED8';
+      border = {
+        top: thinBorder('FFBFDBFE'),
+        bottom: thinBorder('FFBFDBFE'),
+        left: thinBorder('FFBFDBFE'),
+        right: thinBorder('FFBFDBFE'),
+      };
+    } else if (role === 'ref') {
+      fontArgb = 'FF64748B';
+      italic = true;
+      fontSize = 9.5;
+    } else if (role === 'muted') {
+      fontArgb = 'FF64748B';
+      italic = true;
+    } else if (role === 'badgeGood') {
+      fillArgb = 'FFDCFCE7';
+      fontArgb = 'FF15803D';
+      bold = true;
+      border = {
+        top: thinBorder('FF86EFAC'),
+        bottom: thinBorder('FF86EFAC'),
+        left: thinBorder('FF86EFAC'),
+        right: thinBorder('FF86EFAC'),
+      };
+    } else if (role === 'badgeBad') {
+      fillArgb = 'FFFEE2E2';
+      fontArgb = 'FFB91C1C';
+      bold = true;
+      border = {
+        top: thinBorder('FFFCA5A5'),
+        bottom: thinBorder('FFFCA5A5'),
+        left: thinBorder('FFFCA5A5'),
+        right: thinBorder('FFFCA5A5'),
+      };
+    } else if (role === 'badgeWarn') {
+      fillArgb = 'FFFEF3C7';
+      fontArgb = 'FFB45309';
+      bold = true;
+      border = {
+        top: thinBorder('FFFCD34D'),
+        bottom: thinBorder('FFFCD34D'),
+        left: thinBorder('FFFCD34D'),
+        right: thinBorder('FFFCD34D'),
+      };
+    } else if (role === 'badgeNeutral') {
+      fillArgb = 'FFF1F5F9';
+      fontArgb = 'FF475569';
+      bold = true;
+      border = {
+        top: thinBorder('FFCBD5E1'),
+        bottom: thinBorder('FFCBD5E1'),
+        left: thinBorder('FFCBD5E1'),
+        right: thinBorder('FFCBD5E1'),
+      };
+    }
+
+    if (spec.fillArgb) fillArgb = spec.fillArgb;
+    if (spec.fontArgb) fontArgb = spec.fontArgb;
+    if (spec.borderArgb) {
+      const b = spec.borderMedium ? mediumBorder(spec.borderArgb) : thinBorder(spec.borderArgb);
+      border = { top: b, bottom: b, left: b, right: b };
+    }
+
+    cell.fill = solidFill(fillArgb);
+    cell.font = {
+      name: FONT_NAME,
+      size: fontSize,
+      bold,
+      italic,
+      color: { argb: fontArgb },
+    };
+    cell.alignment = {
+      horizontal: defaultAlign,
+      vertical: 'middle',
+      wrapText: spec.wrap ?? false,
+      indent: spec.indent ?? 0,
+    };
+    cell.border = border;
+  }
+
+  setCell(
+    r: number,
+    c: number,
+    input: CellInput,
+    rowOpts?: RowApplyOptions,
+  ): void {
+    const spec = this.toSpec(input);
+    if (!spec) return;
+    const cell = this.ws.getCell(r + 1, c + 1);
+    if (spec.kind === 'fml') {
+      cell.value = {
+        formula: spec.f ?? '0',
+        result: typeof spec.v === 'number' && Number.isFinite(spec.v) ? spec.v : 0,
+      };
+      if (spec.z) cell.numFmt = spec.z;
+    } else if (spec.kind === 'strFml') {
+      cell.value = {
+        formula: spec.f ?? '""',
+        result: String(spec.v ?? ''),
+      };
+    } else if (spec.kind === 'num') {
+      cell.value = typeof spec.v === 'number' && Number.isFinite(spec.v) ? spec.v : 0;
+      if (spec.z) cell.numFmt = spec.z;
+    } else if (spec.kind === 'bool') {
+      cell.value = Boolean(spec.v);
+    } else {
+      cell.value = String(spec.v ?? '');
+    }
+
+    if (rowOpts?.rowRole !== 'plain') {
+      this.applyCellStyle(cell, c, spec, rowOpts);
+    }
+    this.trackWidth(c, spec);
+
     if (c > this.maxCol) this.maxCol = c;
     if (r >= this.currentRow) this.currentRow = r + 1;
   }
 
-  addRow(cells: CellInput[], heightPt?: number): number {
+  addRow(cells: CellInput[], opts?: RowApplyOptions | number): number {
+    const rowOpts: RowApplyOptions =
+      typeof opts === 'number' ? { heightPt: opts } : opts ?? {};
     const r = this.currentRow;
     cells.forEach((cell, c) => {
       if (cell !== null && cell !== undefined) {
-        this.setCell(r, c, cell);
+        this.setCell(r, c, cell, rowOpts);
       }
     });
-    if (heightPt) {
-      this.rowsMeta[r] = { hpt: heightPt };
-    }
+    const height = rowOpts.heightPt ?? (rowOpts.rowRole === 'tableHeader' ? 28 : 21);
+    this.ws.getRow(r + 1).height = height;
     this.currentRow = r + 1;
     return r;
   }
 
   addBlankRow(heightPt = 10): number {
     const r = this.currentRow;
-    this.rowsMeta[r] = { hpt: heightPt };
+    this.ws.getRow(r + 1).height = heightPt;
     this.currentRow = r + 1;
     return r;
   }
 
   merge(r1: number, c1: number, r2: number, c2: number): void {
-    this.merges.push({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } });
+    this.ws.mergeCells(r1 + 1, c1 + 1, r2 + 1, c2 + 1);
     if (c2 > this.maxCol) this.maxCol = c2;
   }
 
   addBanner(title: string, subtitle: string, colSpan: number): void {
-    const r1 = this.addRow([title], 26);
-    if (colSpan > 1) this.merge(r1, 0, r1, colSpan - 1);
-    const r2 = this.addRow([subtitle], 18);
-    if (colSpan > 1) this.merge(r2, 0, r2, colSpan - 1);
+    const span = Math.max(1, colSpan);
+    const r1 = this.currentRow;
+    for (let c = 0; c < span; c++) {
+      const cell = this.ws.getCell(r1 + 1, c + 1);
+      if (c === 0) cell.value = title;
+      cell.fill = solidFill(this.theme.bannerBg);
+      cell.font = {
+        name: FONT_NAME,
+        size: 14,
+        bold: true,
+        color: { argb: 'FFFFFFFF' },
+      };
+      cell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+    }
+    if (span > 1) this.merge(r1, 0, r1, span - 1);
+    this.ws.getRow(r1 + 1).height = 30;
+    this.currentRow = r1 + 1;
+
+    const r2 = this.currentRow;
+    for (let c = 0; c < span; c++) {
+      const cell = this.ws.getCell(r2 + 1, c + 1);
+      if (c === 0) cell.value = subtitle;
+      cell.fill = solidFill(this.theme.subBannerBg);
+      cell.font = {
+        name: FONT_NAME,
+        size: 9.5,
+        italic: true,
+        color: { argb: 'FF334155' },
+      };
+      cell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+      cell.border = {
+        bottom: mediumBorder(this.theme.accent),
+      };
+    }
+    if (span > 1) this.merge(r2, 0, r2, span - 1);
+    this.ws.getRow(r2 + 1).height = 22;
+    this.currentRow = r2 + 1;
+
     this.addBlankRow(10);
   }
 
   addSectionTitle(title: string, colSpan: number): number {
-    const r = this.addRow([title], 22);
-    if (colSpan > 1) this.merge(r, 0, r, colSpan - 1);
+    const span = Math.max(1, colSpan);
+    const r = this.currentRow;
+    for (let c = 0; c < span; c++) {
+      const cell = this.ws.getCell(r + 1, c + 1);
+      if (c === 0) cell.value = title;
+      cell.fill = solidFill(this.theme.sectionBg);
+      cell.font = {
+        name: FONT_NAME,
+        size: 10.5,
+        bold: true,
+        color: { argb: 'FF0F172A' },
+      };
+      cell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+      cell.border = {
+        top: thinBorder(this.theme.accent),
+        bottom: mediumBorder(this.theme.accent),
+        left: c === 0 ? mediumBorder(this.theme.accent) : undefined,
+        right: c === span - 1 ? thinBorder(this.theme.accent) : undefined,
+      };
+    }
+    if (span > 1) this.merge(r, 0, r, span - 1);
+    this.ws.getRow(r + 1).height = 24;
+    this.currentRow = r + 1;
     return r;
   }
 
-  finalize(colWidths: number[], freeze?: { xSplit?: number; ySplit?: number }): XLSX.WorkSheet {
-    const lastRow = Math.max(0, this.currentRow - 1);
-    const lastCol = Math.max(0, this.maxCol, colWidths.length - 1);
-    this.ws['!ref'] = XLSX.utils.encode_range({
-      s: { r: 0, c: 0 },
-      e: { r: lastRow, c: lastCol },
-    });
-    if (this.merges.length > 0) {
-      this.ws['!merges'] = this.merges;
+  applyOuterBoxBorder(r1: number, c1: number, r2: number, c2: number, argb = 'FF94A3B8'): void {
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const cell = this.ws.getCell(r + 1, c + 1);
+        const existing = cell.border ?? {};
+        cell.border = {
+          ...existing,
+          ...(r === r1 ? { top: existing.top ?? thinBorder(argb) } : {}),
+          ...(r === r2 ? { bottom: existing.bottom ?? thinBorder(argb) } : {}),
+          ...(c === c1 ? { left: thinBorder(argb) } : {}),
+          ...(c === c2 ? { right: thinBorder(argb) } : {}),
+        };
+      }
     }
-    this.ws['!cols'] = colWidths.map((wch) => ({ wch }));
-    if (this.rowsMeta.length > 0) {
-      this.ws['!rows'] = this.rowsMeta;
+  }
+
+  finalize(
+    minColWidths: number[],
+    freeze?: { xSplit?: number; ySplit?: number },
+    autoFit = true,
+  ): ExcelJS.Worksheet {
+    const totalCols = Math.max(this.maxCol + 1, minColWidths.length);
+    for (let c = 0; c < totalCols; c++) {
+      const minW = minColWidths[c] ?? 16;
+      const measured = this.colMeasuredWidths[c] ?? minW;
+      const finalW = autoFit ? Math.max(minW, Math.min(48, measured)) : minW;
+      this.ws.getColumn(c + 1).width = finalW;
     }
-    if (freeze) {
-      (this.ws as XLSX.WorkSheet & { '!freeze'?: unknown })['!freeze'] = freeze;
+    if (freeze && ((freeze.xSplit ?? 0) > 0 || (freeze.ySplit ?? 0) > 0)) {
+      this.ws.views = [
+        {
+          state: 'frozen',
+          xSplit: freeze.xSplit ?? 0,
+          ySplit: freeze.ySplit ?? 0,
+          showGridLines: false,
+        },
+      ];
+    } else {
+      this.ws.views = [{ showGridLines: false }];
     }
     return this.ws;
   }
@@ -222,7 +795,9 @@ function isInvestmentUnitSynced(item: InvestmentItem, duration: number): boolean
 }
 
 function buildOperatingScheduleSheet(params: {
+  wb: ExcelJS.Workbook;
   sheetName: string;
+  theme: SheetTheme;
   bannerTitle: string;
   bannerSubtitle: string;
   sectionATitle: string;
@@ -236,7 +811,7 @@ function buildOperatingScheduleSheet(params: {
   revenueTotalRow?: { sheetName: string; row: number; startCol: number };
   revenueSharing?: { enabled: boolean; ratePct: number; yearlyAmounts: number[] };
 }): {
-  ws: XLSX.WorkSheet;
+  ws: ExcelJS.Worksheet;
   itemEffectiveRows: number[];
   revenueSharingRow: number | null;
   totalRow: number;
@@ -244,6 +819,9 @@ function buildOperatingScheduleSheet(params: {
   totalCol: number;
 } {
   const {
+    wb,
+    sheetName,
+    theme,
     bannerTitle,
     bannerSubtitle,
     sectionATitle,
@@ -258,18 +836,18 @@ function buildOperatingScheduleSheet(params: {
     revenueSharing,
   } = params;
 
-  const sb = new SheetBuilder();
+  const sb = new StyledSheetBuilder(wb, sheetName, theme);
   const yearStartCol = 2; // C = Thn 1
   const totalCol = yearStartCol + duration;
-  const maxCols = Math.max(10, totalCol + 1);
+  const secACols = 9; // A..I
+  const maxCols = Math.max(secACols, totalCol + 1);
 
   sb.addBanner(bannerTitle, bannerSubtitle, maxCols);
 
-  // Section A: Parameter & Asumsi per Item
-  sb.addSectionTitle(sectionATitle, 10);
-  sb.addRow(
+  // Section A: Parameter & Asumsi per Item (9 cols A..I — No. merged into Item Name so Col A matches Section B)
+  sb.addSectionTitle(sectionATitle, secACols);
+  const secAHeaderRow = sb.addRow(
     [
-      'No',
       `Nama ${itemNoun}`,
       'Metode Input',
       'Satuan',
@@ -280,34 +858,47 @@ function buildOperatingScheduleSheet(params: {
       'Eskalasi Tetap (%)',
       `Akumulasi ${duration} Thn (Rp)`,
     ],
-    22,
+    { rowRole: 'tableHeader', defaultAlignFromCol: 3 },
   );
+  // Center Satuan & Faktor Periode header
+  sb.setCell(secAHeaderRow, 2, styledStr('Satuan', { align: 'center' }), { rowRole: 'tableHeader' });
+  sb.setCell(secAHeaderRow, 5, styledStr('Faktor Periode', { align: 'center' }), { rowRole: 'tableHeader' });
 
-  // Store param cell coordinates so Section B formulas reference them directly
   const paramRowIndices: number[] = [];
-  const UNIT_PRICE_COL = 4; // E
-  const FREQ_MULT_COL = 6; // G
+  const UNIT_PRICE_COL = 3; // D
+  const FREQ_MULT_COL = 5; // F
+  const ESC_RATE_COL = 7; // H
+  const ACCUM_COL = 8; // I
 
   if (items.length === 0) {
-    sb.addRow(['-', `Belum ada item ${itemNoun.toLowerCase()}`, '-', '-', 0, '-', 1, '-', 0, 0]);
+    sb.addRow(
+      [`Belum ada item ${itemNoun.toLowerCase()}`, '-', '-', 0, '-', 1, '-', 0, 0],
+      { rowRole: 'data', zebraIndex: 0 },
+    );
   } else {
     items.forEach((item, idx) => {
       const isUnit = isOperatingUnitSynced(item, duration);
       const mult = getFrequencyMultiplier(item.unitFrequency);
-      const r = sb.addRow([
-        idx + 1,
-        item.name || `${itemNoun} #${idx + 1}`,
-        isUnit ? 'Volume × Harga Satuan' : 'Nominal Langsung (Rp)',
-        isUnit ? item.unitLabel?.trim() || 'unit' : '-',
-        isUnit ? numCell(item.unitPrice ?? 0, FMT_IDR) : numCell(0, FMT_IDR),
-        isUnit ? describeFrequency(item) : '-',
-        isUnit ? numCell(mult, FMT_NUM) : numCell(1, FMT_NUM),
-        describeEscalationMode(item),
-        item.escalationMode === 'fixed'
-          ? pctCell(item.fixedEscalationRate)
-          : pctCell(0),
-        numCell(0, FMT_IDR), // patched below after Section B rows are created
-      ]);
+      const r = sb.addRow(
+        [
+          styledStr(`${idx + 1}. ${item.name || `${itemNoun} #${idx + 1}`}`, { bold: true }),
+          isUnit ? 'Volume × Harga Satuan' : 'Nominal Langsung (Rp)',
+          styledStr(isUnit ? item.unitLabel?.trim() || 'unit' : '-', { align: 'center' }),
+          isUnit
+            ? numCell(item.unitPrice ?? 0, FMT_IDR, { role: 'input' })
+            : numCell(0, FMT_IDR, { role: 'muted' }),
+          isUnit ? describeFrequency(item) : '-',
+          isUnit
+            ? numCell(mult, FMT_NUM, { align: 'center' })
+            : numCell(1, FMT_NUM, { align: 'center', role: 'muted' }),
+          describeEscalationMode(item),
+          item.escalationMode === 'fixed'
+            ? pctCell(item.fixedEscalationRate, { role: 'input' })
+            : pctCell(0, { role: 'muted' }),
+          numCell(0, FMT_IDR, { bold: true }),
+        ],
+        { rowRole: 'data', zebraIndex: idx },
+      );
       paramRowIndices.push(r);
     });
   }
@@ -317,19 +908,45 @@ function buildOperatingScheduleSheet(params: {
     ? Math.max(0, Math.min(100, revenueSharing.ratePct))
     : 0;
   if (revenueSharing?.enabled) {
-    rsParamRow = sb.addRow([
-      items.length + 1,
-      'Biaya Revenue Sharing (% Pendapatan Kotor)',
-      'Persentase Omzet',
-      '% Pendapatan',
-      '-',
-      'Tahunan',
-      1,
-      'Otomatis dari Omzet',
-      pctCell(clampedRsRatePct),
-      numCell(0, FMT_IDR),
-    ]);
+    rsParamRow = sb.addRow(
+      [
+        styledStr(`${items.length + 1}. Biaya Revenue Sharing (% Pend. Kotor)`, { bold: true }),
+        'Persentase Omzet',
+        styledStr('% Pend.', { align: 'center' }),
+        styledStr('-', { align: 'center', role: 'muted' }),
+        'Tahunan',
+        numCell(1, FMT_NUM, { align: 'center' }),
+        'Otomatis dari Omzet',
+        pctCell(clampedRsRatePct, { role: 'input' }),
+        numCell(0, FMT_IDR, { bold: true }),
+      ],
+      { rowRole: 'data', zebraIndex: items.length },
+    );
   }
+
+  // Section A Total Row
+  const secATotalRow = sb.nextRow;
+  const secAParamAllRows = [...paramRowIndices, ...(rsParamRow !== null ? [rsParamRow] : [])];
+  const secAFml =
+    secAParamAllRows.length > 0
+      ? sumRangeFormula(secAParamAllRows[0], ACCUM_COL, secAParamAllRows[secAParamAllRows.length - 1], ACCUM_COL)
+      : '0';
+  sb.addRow(
+    [
+      `TOTAL AKUMULASI ${itemNoun.toUpperCase()} (${duration} TAHUN)`,
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      fmlCell(secAFml, 0, FMT_IDR),
+    ],
+    { rowRole: 'total', heightPt: 23 },
+  );
+  sb.merge(secATotalRow, 0, secATotalRow, 7);
+  sb.applyOuterBoxBorder(secAHeaderRow, 0, secATotalRow, secACols - 1, theme.accent);
 
   sb.addBlankRow(14);
 
@@ -337,18 +954,24 @@ function buildOperatingScheduleSheet(params: {
   sb.addSectionTitle(sectionBTitle, totalCol + 1);
   const yearHeaders: CellInput[] = ['Komponen / Item', 'Keterangan'];
   for (let t = 1; t <= duration; t++) {
-    yearHeaders.push(`Thn ${t} (${baseYear + t})`);
+    yearHeaders.push(`Thn ${t}\n(${baseYear + t})`);
   }
   yearHeaders.push(`Total ${duration} Thn`);
-  sb.addRow(yearHeaders, 22);
+  const secBHeaderRow = sb.addRow(yearHeaders, {
+    rowRole: 'tableHeader',
+    defaultAlignFromCol: 2,
+    heightPt: 30,
+  });
 
   const itemEffectiveRows: number[] = [];
 
   if (items.length === 0) {
     const emptyCells: CellInput[] = [`Belum ada ${itemNoun.toLowerCase()}`, '-'];
     for (let t = 1; t <= duration; t++) emptyCells.push(numCell(0, FMT_IDR));
-    emptyCells.push(fmlCell(sumRangeFormula(sb.nextRow, yearStartCol, sb.nextRow, yearStartCol + duration - 1), 0, FMT_IDR));
-    const rEmpty = sb.addRow(emptyCells);
+    emptyCells.push(
+      fmlCell(sumRangeFormula(sb.nextRow, yearStartCol, sb.nextRow, yearStartCol + duration - 1), 0, FMT_IDR),
+    );
+    const rEmpty = sb.addRow(emptyCells, { rowRole: 'data', zebraIndex: 0 });
     itemEffectiveRows.push(rEmpty);
   } else {
     items.forEach((item, idx) => {
@@ -370,10 +993,10 @@ function buildOperatingScheduleSheet(params: {
         const unitLabel = item.unitLabel?.trim() || 'unit';
         const freqLabel = getFrequencyShortLabel(item.unitFrequency);
         const volCells: CellInput[] = [
-          `${idx + 1}. ${item.name || itemNoun}`,
+          styledStr(`${idx + 1}. ${item.name || itemNoun}`, { bold: true }),
           `Volume (${unitLabel}/${freqLabel})`,
         ];
-        volumes.forEach((vol) => volCells.push(numCell(vol, FMT_QTY)));
+        volumes.forEach((vol) => volCells.push(numCell(vol, FMT_QTY, { role: 'input' })));
         const volRow = sb.nextRow;
         const volTotal = volumes.reduce((s, v) => s + v, 0);
         volCells.push(
@@ -381,11 +1004,15 @@ function buildOperatingScheduleSheet(params: {
             sumRangeFormula(volRow, yearStartCol, volRow, yearStartCol + duration - 1),
             volTotal,
             FMT_QTY,
+            { bold: true },
           ),
         );
-        sb.addRow(volCells);
+        sb.addRow(volCells, { rowRole: 'itemHeader' });
 
-        const baseCells: CellInput[] = ['', 'Nilai Dasar (Vol × Periode × Harga)'];
+        const baseCells: CellInput[] = [
+          styledStr('   Nilai Dasar', { indent: 1, role: 'muted' }),
+          'Volume × Faktor × Harga Satuan',
+        ];
         baseRow = sb.nextRow;
         let baseSum = 0;
         for (let i = 0; i < duration; i++) {
@@ -411,11 +1038,11 @@ function buildOperatingScheduleSheet(params: {
             FMT_IDR,
           ),
         );
-        sb.addRow(baseCells);
+        sb.addRow(baseCells, { rowRole: 'data', zebraIndex: 0 });
       } else {
         const baseCells: CellInput[] = [
-          `${idx + 1}. ${item.name || itemNoun}`,
-          'Nilai Dasar (Rp)',
+          styledStr(`${idx + 1}. ${item.name || itemNoun}`, { bold: true }),
+          'Nilai Dasar Input (Rp)',
         ];
         baseRow = sb.nextRow;
         let baseSum = 0;
@@ -424,22 +1051,23 @@ function buildOperatingScheduleSheet(params: {
             ? Math.max(0, item.yearlyValues[i])
             : 0;
           baseSum += val;
-          baseCells.push(numCell(val, FMT_IDR));
+          baseCells.push(numCell(val, FMT_IDR, { role: 'input' }));
         }
         baseCells.push(
           fmlCell(
             sumRangeFormula(baseRow, yearStartCol, baseRow, yearStartCol + duration - 1),
             baseSum,
             FMT_IDR,
+            { bold: true },
           ),
         );
-        sb.addRow(baseCells);
+        sb.addRow(baseCells, { rowRole: 'itemHeader' });
       }
 
-      // Escalation Rate & Cumulative Factor rows
+      // Escalation Rate & Cumulative Factor helper rows
       const escRateCells: CellInput[] = [
-        '',
-        shouldEscalate ? 'Tingkat Eskalasi Tahunan (%)' : 'Eskalasi (Tidak Diterapkan)',
+        styledStr('   Tingkat Eskalasi', { indent: 1 }),
+        shouldEscalate ? 'Kenaikan per tahun (%)' : 'Eskalasi tidak diterapkan',
       ];
       const escRateRow = sb.nextRow;
       const escRates: number[] = [];
@@ -453,15 +1081,25 @@ function buildOperatingScheduleSheet(params: {
         }
         escRates.push(rate);
         if (i >= 1 && shouldEscalate && item.escalationMode === 'fixed') {
-          escRateCells.push(fmlCell(ref(paramRow, 8), rate / 100, FMT_PCT));
+          escRateCells.push(fmlCell(ref(paramRow, ESC_RATE_COL), rate / 100, FMT_PCT));
         } else {
-          escRateCells.push(pctCell(rate));
+          escRateCells.push(
+            pctCell(
+              rate,
+              i >= 1 && shouldEscalate && item.escalationMode === 'custom'
+                ? { role: 'input' }
+                : undefined,
+            ),
+          );
         }
       }
-      escRateCells.push('-');
-      sb.addRow(escRateCells);
+      escRateCells.push(styledStr('-', { align: 'center' }));
+      sb.addRow(escRateCells, { rowRole: 'helper' });
 
-      const factorCells: CellInput[] = ['', 'Faktor Pengali Kumulatif'];
+      const factorCells: CellInput[] = [
+        styledStr('   Faktor Kumulatif', { indent: 1 }),
+        'Pengali indeks eskalasi',
+      ];
       const factorRow = sb.nextRow;
       let runningFactor = 1;
       for (let i = 0; i < duration; i++) {
@@ -475,12 +1113,15 @@ function buildOperatingScheduleSheet(params: {
           );
         }
       }
-      factorCells.push('-');
-      sb.addRow(factorCells);
+      factorCells.push(styledStr('-', { align: 'center' }));
+      sb.addRow(factorCells, { rowRole: 'helper' });
 
-      // Effective Value Row
+      // Effective Value Row (Subtotal for item)
       const effRow = sb.nextRow;
-      const effCells: CellInput[] = ['', `${item.name || itemNoun} — Efektif (Rp)`];
+      const effCells: CellInput[] = [
+        styledStr(`Subtotal: ${item.name || itemNoun}`, { bold: true }),
+        'Nilai Efektif Setelah Eskalasi',
+      ];
       let effTotal = 0;
       for (let i = 0; i < duration; i++) {
         const c = yearStartCol + i;
@@ -495,32 +1136,34 @@ function buildOperatingScheduleSheet(params: {
           FMT_IDR,
         ),
       );
-      sb.addRow(effCells, 20);
+      sb.addRow(effCells, { rowRole: 'subtotal', heightPt: 22 });
       itemEffectiveRows.push(effRow);
 
       // Patch Section A accumulation cell to point to effRow total
-      sb.setCell(paramRow, 9, fmlCell(ref(effRow, totalCol), effTotal, FMT_IDR));
+      sb.setCell(paramRow, ACCUM_COL, fmlCell(ref(effRow, totalCol), effTotal, FMT_IDR, { bold: true }), {
+        rowRole: 'data',
+        zebraIndex: idx,
+      });
 
       sb.addBlankRow(6);
     });
   }
 
   let revenueSharingRow: number | null = null;
+  let rsSum = 0;
   if (revenueSharing?.enabled && rsParamRow !== null && revenueTotalRow) {
     revenueSharingRow = sb.nextRow;
     const rsCells: CellInput[] = [
-      'Biaya Revenue Sharing',
+      styledStr('Biaya Revenue Sharing', { bold: true }),
       `${clampedRsRatePct.toFixed(2)}% × Total Pendapatan Kotor`,
     ];
-    let rsSum = 0;
     for (let i = 0; i < duration; i++) {
-      const c = yearStartCol + i;
       const revCol = revenueTotalRow.startCol + i;
       const val = revenueSharing.yearlyAmounts[i] ?? 0;
       rsSum += val;
       rsCells.push(
         fmlCell(
-          `${ref(revenueTotalRow.row, revCol, revenueTotalRow.sheetName)}*${ref(rsParamRow, 8)}`,
+          `${ref(revenueTotalRow.row, revCol, revenueTotalRow.sheetName)}*${ref(rsParamRow, ESC_RATE_COL)}`,
           val,
           FMT_IDR,
         ),
@@ -533,8 +1176,11 @@ function buildOperatingScheduleSheet(params: {
         FMT_IDR,
       ),
     );
-    sb.addRow(rsCells, 20);
-    sb.setCell(rsParamRow, 9, fmlCell(ref(revenueSharingRow, totalCol), rsSum, FMT_IDR));
+    sb.addRow(rsCells, { rowRole: 'subtotal', heightPt: 22 });
+    sb.setCell(rsParamRow, ACCUM_COL, fmlCell(ref(revenueSharingRow, totalCol), rsSum, FMT_IDR, { bold: true }), {
+      rowRole: 'data',
+      zebraIndex: items.length,
+    });
     sb.addBlankRow(6);
   }
 
@@ -562,13 +1208,21 @@ function buildOperatingScheduleSheet(params: {
       FMT_IDR,
     ),
   );
-  sb.addRow(totalCells, 22);
+  sb.addRow(totalCells, { rowRole: 'total', heightPt: 25 });
 
-  const colWidths: number[] = [30, 30];
-  for (let i = 0; i < duration; i++) colWidths.push(18);
-  colWidths.push(22);
+  // Patch Section A Total cached result
+  sb.setCell(secATotalRow, ACCUM_COL, fmlCell(secAFml, grandSum, FMT_IDR), {
+    rowRole: 'total',
+    heightPt: 23,
+  });
 
-  const ws = sb.finalize(colWidths);
+  sb.applyOuterBoxBorder(secBHeaderRow, 0, totalRow, totalCol, theme.accent);
+
+  const minColWidths: number[] = [32, 28];
+  for (let i = 0; i < duration; i++) minColWidths.push(19);
+  minColWidths.push(22);
+
+  const ws = sb.finalize(minColWidths, { xSplit: 2 });
   return {
     ws,
     itemEffectiveRows,
@@ -580,10 +1234,11 @@ function buildOperatingScheduleSheet(params: {
 }
 
 function buildInvestmentSheet(
+  wb: ExcelJS.Workbook,
   state: ProjectState,
   result: FeasibilityResult,
 ): {
-  ws: XLSX.WorkSheet;
+  ws: ExcelJS.Worksheet;
   capexTotalRow: number;
   wcOutflowRow: number;
   salvageInflowRow: number;
@@ -592,14 +1247,16 @@ function buildInvestmentSheet(
   yearStartCol: number;
   totalCol: number;
 } {
+  const theme = THEMES.investment;
   const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
   const baseYear = Math.round(state.general.baseYear || new Date().getFullYear());
   const investments: InvestmentItem[] = state.investments;
 
-  const sb = new SheetBuilder();
+  const sb = new StyledSheetBuilder(wb, SHEET_INVESTMENT, theme);
   const yearStartCol = 2; // C = Thn 0
   const totalCol = yearStartCol + duration + 1;
-  const maxCols = Math.max(11, totalCol + 1);
+  const secACols = 10; // A..J
+  const maxCols = Math.max(secACols, totalCol + 1);
 
   sb.addBanner(
     'KERTAS KERJA INVESTASI (CAPEX) & PENYUSUTAN ASET',
@@ -607,11 +1264,10 @@ function buildInvestmentSheet(
     maxCols,
   );
 
-  // Bagian A: Daftar Aset & Kebijakan Penyusutan
-  sb.addSectionTitle('A. Daftar Item Investasi & Kebijakan Penyusutan Garis Lurus', 11);
-  sb.addRow(
+  // Bagian A: Daftar Aset & Kebijakan Penyusutan (10 cols A..J)
+  sb.addSectionTitle('A. Daftar Item Investasi & Kebijakan Penyusutan Garis Lurus', secACols);
+  const secAHeaderRow = sb.addRow(
     [
-      'No',
       'Nama Aset / Investasi',
       'Metode Input',
       'Satuan',
@@ -623,34 +1279,85 @@ function buildInvestmentSheet(
       'Total Investasi (Rp)',
       'Penyusutan Thn 1 (Rp)',
     ],
-    22,
+    { rowRole: 'tableHeader', defaultAlignFromCol: 3 },
   );
+  sb.setCell(secAHeaderRow, 2, styledStr('Satuan', { align: 'center' }), { rowRole: 'tableHeader' });
+  sb.setCell(secAHeaderRow, 5, styledStr('Disusutkan?', { align: 'center' }), { rowRole: 'tableHeader' });
 
-  const UNIT_PRICE_COL = 4; // E
+  const UNIT_PRICE_COL = 3; // D
+  const DEP_FLAG_COL = 5; // F
+  const LIFE_COL = 6; // G
+  const SALVAGE_COL = 7; // H
+  const TOTAL_COST_COL = 8; // I
+  const DEP_Y1_COL = 9; // J
+
   const assetParamRows: number[] = [];
   const schedules = investments.map((item) => computeItemDepreciation(item, duration));
 
   if (investments.length === 0) {
-    sb.addRow(['-', 'Belum ada item investasi', '-', '-', 0, '-', '-', 0, 0, 0, 0]);
+    sb.addRow(['Belum ada item investasi', '-', '-', 0, '-', '-', 0, 0, 0, 0], {
+      rowRole: 'data',
+      zebraIndex: 0,
+    });
   } else {
     investments.forEach((item, idx) => {
       const isUnit = isInvestmentUnitSynced(item, duration);
-      const r = sb.addRow([
-        idx + 1,
-        item.name || `Investasi #${idx + 1}`,
-        isUnit ? 'Jumlah Unit × Harga Satuan' : 'Nominal Langsung (Rp)',
-        isUnit ? item.unitLabel?.trim() || 'unit' : '-',
-        isUnit ? numCell(item.unitPrice ?? 0, FMT_IDR) : numCell(0, FMT_IDR),
-        item.timingMode === 'staged' ? 'Bertahap per Tahun' : 'Sekaligus di Awal (Thn 0)',
-        item.isDepreciable ? 'Ya' : 'Tidak',
-        item.isDepreciable ? item.usefulLife : 0,
-        numCell(item.salvageValue, FMT_IDR),
-        numCell(0, FMT_IDR),
-        numCell(0, FMT_IDR),
-      ]);
+      const r = sb.addRow(
+        [
+          styledStr(`${idx + 1}. ${item.name || `Investasi #${idx + 1}`}`, { bold: true }),
+          isUnit ? 'Jumlah Unit × Harga Satuan' : 'Nominal Langsung (Rp)',
+          styledStr(isUnit ? item.unitLabel?.trim() || 'unit' : '-', { align: 'center' }),
+          isUnit
+            ? numCell(item.unitPrice ?? 0, FMT_IDR, { role: 'input' })
+            : numCell(0, FMT_IDR, { role: 'muted' }),
+          item.timingMode === 'staged' ? 'Bertahap per Tahun' : 'Sekaligus Awal (Thn 0)',
+          styledStr(item.isDepreciable ? 'Ya' : 'Tidak', {
+            align: 'center',
+            role: item.isDepreciable ? 'badgeGood' : 'badgeNeutral',
+          }),
+          item.isDepreciable
+            ? numCell(item.usefulLife, FMT_NUM, { role: 'input' })
+            : numCell(0, FMT_NUM, { role: 'muted' }),
+          numCell(item.salvageValue, FMT_IDR, { role: 'input' }),
+          numCell(0, FMT_IDR, { bold: true }),
+          numCell(0, FMT_IDR),
+        ],
+        { rowRole: 'data', zebraIndex: idx },
+      );
       assetParamRows.push(r);
     });
   }
+
+  // Section A Total Row
+  const secATotalRow = sb.nextRow;
+  const secASalvSum = investments.reduce((s, it) => s + Math.max(0, it.salvageValue || 0), 0);
+  const secACostSum = schedules.reduce(
+    (s, sc) => s + sc.investmentOutflowByYear.reduce((a, b) => a + b, 0),
+    0,
+  );
+  const secADepY1Sum = result.cashFlows[1]?.depreciation ?? 0;
+
+  const hasAssets = assetParamRows.length > 0;
+  const rStart = hasAssets ? assetParamRows[0] : secATotalRow;
+  const rEnd = hasAssets ? assetParamRows[assetParamRows.length - 1] : secATotalRow;
+
+  sb.addRow(
+    [
+      'TOTAL INVESTASI ASET TETAP (CAPEX)',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      fmlCell(hasAssets ? sumRangeFormula(rStart, SALVAGE_COL, rEnd, SALVAGE_COL) : '0', secASalvSum, FMT_IDR),
+      fmlCell(hasAssets ? sumRangeFormula(rStart, TOTAL_COST_COL, rEnd, TOTAL_COST_COL) : '0', secACostSum, FMT_IDR),
+      fmlCell(hasAssets ? sumRangeFormula(rStart, DEP_Y1_COL, rEnd, DEP_Y1_COL) : '0', secADepY1Sum, FMT_IDR),
+    ],
+    { rowRole: 'total', heightPt: 23 },
+  );
+  sb.merge(secATotalRow, 0, secATotalRow, 6);
+  sb.applyOuterBoxBorder(secAHeaderRow, 0, secATotalRow, secACols - 1, theme.accent);
 
   sb.addBlankRow(14);
 
@@ -658,10 +1365,14 @@ function buildInvestmentSheet(
   sb.addSectionTitle('B. Jadwal Arus Keluar Investasi, Modal Kerja & Nilai Residu', totalCol + 1);
   const yearHeaders: CellInput[] = ['Item Investasi / Pos', 'Keterangan'];
   for (let t = 0; t <= duration; t++) {
-    yearHeaders.push(`Thn ${t} (${baseYear + t})`);
+    yearHeaders.push(`Thn ${t}\n(${baseYear + t})`);
   }
-  yearHeaders.push(`Total`);
-  sb.addRow(yearHeaders, 22);
+  yearHeaders.push('Total');
+  const secBHeaderRow = sb.addRow(yearHeaders, {
+    rowRole: 'tableHeader',
+    defaultAlignFromCol: 2,
+    heightPt: 30,
+  });
 
   const assetOutflowRows: number[] = [];
 
@@ -670,7 +1381,7 @@ function buildInvestmentSheet(
     for (let t = 0; t <= duration; t++) rowCells.push(numCell(0, FMT_IDR));
     const r0 = sb.nextRow;
     rowCells.push(fmlCell(sumRangeFormula(r0, yearStartCol, r0, yearStartCol + duration), 0, FMT_IDR));
-    sb.addRow(rowCells);
+    sb.addRow(rowCells, { rowRole: 'data', zebraIndex: 0 });
     assetOutflowRows.push(r0);
   } else {
     investments.forEach((item, idx) => {
@@ -682,7 +1393,7 @@ function buildInvestmentSheet(
         const unitLabel = item.unitLabel?.trim() || 'unit';
         const qtyRow = sb.nextRow;
         const qtyCells: CellInput[] = [
-          `${idx + 1}. ${item.name || 'Investasi'}`,
+          styledStr(`${idx + 1}. ${item.name || 'Investasi'}`, { bold: true }),
           `Jumlah (${unitLabel})`,
         ];
         let qtySum = 0;
@@ -694,15 +1405,20 @@ function buildInvestmentSheet(
                 : 0
               : item.stagedQuantities?.[t] ?? 0;
           qtySum += qty;
-          qtyCells.push(numCell(qty, FMT_QTY));
+          qtyCells.push(numCell(qty, FMT_QTY, { role: 'input' }));
         }
         qtyCells.push(
-          fmlCell(sumRangeFormula(qtyRow, yearStartCol, qtyRow, yearStartCol + duration), qtySum, FMT_QTY),
+          fmlCell(sumRangeFormula(qtyRow, yearStartCol, qtyRow, yearStartCol + duration), qtySum, FMT_QTY, {
+            bold: true,
+          }),
         );
-        sb.addRow(qtyCells);
+        sb.addRow(qtyCells, { rowRole: 'itemHeader' });
 
         const amtRow = sb.nextRow;
-        const amtCells: CellInput[] = ['', 'Nominal Investasi (Unit × Harga)'];
+        const amtCells: CellInput[] = [
+          styledStr('   Nominal Investasi', { indent: 1, role: 'muted' }),
+          'Unit × Harga Satuan',
+        ];
         let amtSum = 0;
         for (let t = 0; t <= duration; t++) {
           const c = yearStartCol + t;
@@ -713,29 +1429,39 @@ function buildInvestmentSheet(
           );
         }
         amtCells.push(
-          fmlCell(sumRangeFormula(amtRow, yearStartCol, amtRow, yearStartCol + duration), amtSum, FMT_IDR),
+          fmlCell(sumRangeFormula(amtRow, yearStartCol, amtRow, yearStartCol + duration), amtSum, FMT_IDR, {
+            bold: true,
+          }),
         );
-        sb.addRow(amtCells);
+        sb.addRow(amtCells, { rowRole: 'data', zebraIndex: 0 });
         assetOutflowRows.push(amtRow);
-        sb.setCell(paramRow, 9, fmlCell(ref(amtRow, totalCol), amtSum, FMT_IDR));
+        sb.setCell(paramRow, TOTAL_COST_COL, fmlCell(ref(amtRow, totalCol), amtSum, FMT_IDR, { bold: true }), {
+          rowRole: 'data',
+          zebraIndex: idx,
+        });
       } else {
         const amtRow = sb.nextRow;
         const amtCells: CellInput[] = [
-          `${idx + 1}. ${item.name || 'Investasi'}`,
+          styledStr(`${idx + 1}. ${item.name || 'Investasi'}`, { bold: true }),
           item.timingMode === 'staged' ? 'Investasi Bertahap (Rp)' : 'Investasi Awal Thn 0 (Rp)',
         ];
         let amtSum = 0;
         for (let t = 0; t <= duration; t++) {
           const val = sched.investmentOutflowByYear[t] ?? 0;
           amtSum += val;
-          amtCells.push(numCell(val, FMT_IDR));
+          amtCells.push(numCell(val, FMT_IDR, { role: 'input' }));
         }
         amtCells.push(
-          fmlCell(sumRangeFormula(amtRow, yearStartCol, amtRow, yearStartCol + duration), amtSum, FMT_IDR),
+          fmlCell(sumRangeFormula(amtRow, yearStartCol, amtRow, yearStartCol + duration), amtSum, FMT_IDR, {
+            bold: true,
+          }),
         );
-        sb.addRow(amtCells);
+        sb.addRow(amtCells, { rowRole: 'data', zebraIndex: idx });
         assetOutflowRows.push(amtRow);
-        sb.setCell(paramRow, 9, fmlCell(ref(amtRow, totalCol), amtSum, FMT_IDR));
+        sb.setCell(paramRow, TOTAL_COST_COL, fmlCell(ref(amtRow, totalCol), amtSum, FMT_IDR, { bold: true }), {
+          rowRole: 'data',
+          zebraIndex: idx,
+        });
       }
     });
   }
@@ -754,19 +1480,21 @@ function buildInvestmentSheet(
   capexCells.push(
     fmlCell(sumRangeFormula(capexTotalRow, yearStartCol, capexTotalRow, yearStartCol + duration), capexGrandTotal, FMT_IDR),
   );
-  sb.addRow(capexCells, 22);
+  sb.addRow(capexCells, { rowRole: 'subtotal', heightPt: 23 });
 
   // Modal Kerja Awal Row
   const wcOutflowRow = sb.nextRow;
   const wcCells: CellInput[] = ['Modal Kerja Awal (Tahun 0)', 'Kebutuhan kas operasional awal'];
   const wcInitial = Math.max(0, state.general.initialWorkingCapital || 0);
   for (let t = 0; t <= duration; t++) {
-    wcCells.push(numCell(t === 0 ? wcInitial : 0, FMT_IDR));
+    wcCells.push(numCell(t === 0 ? wcInitial : 0, FMT_IDR, t === 0 ? { role: 'input' } : undefined));
   }
   wcCells.push(
-    fmlCell(sumRangeFormula(wcOutflowRow, yearStartCol, wcOutflowRow, yearStartCol + duration), wcInitial, FMT_IDR),
+    fmlCell(sumRangeFormula(wcOutflowRow, yearStartCol, wcOutflowRow, yearStartCol + duration), wcInitial, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(wcCells);
+  sb.addRow(wcCells, { rowRole: 'data', zebraIndex: 1 });
 
   // Total CapEx + WC Row
   const totalInvNeedRow = sb.nextRow;
@@ -787,50 +1515,59 @@ function buildInvestmentSheet(
       FMT_IDR,
     ),
   );
-  sb.addRow(totalInvCells, 22);
+  sb.addRow(totalInvCells, { rowRole: 'total', heightPt: 24 });
 
   // Terminal Inflows: Salvage Value & Working Capital Return
   const salvageInflowRow = sb.nextRow;
   const totalSalvage = schedules.reduce((s, sc) => s + sc.totalSalvageAtEnd, 0);
-  const salvageCells: CellInput[] = ['Nilai Sisa Aset di Akhir Proyek', `Masuk sebagai kas di Tahun ${duration}`];
+  const salvageCells: CellInput[] = ['(+) Nilai Sisa Aset di Akhir Proyek', `Arus masuk kas di Tahun ${duration}`];
   const salvageTerms = assetParamRows.map(
-    (pr) => `MAX(0,MIN(${ref(pr, 9)},${ref(pr, 8)}))`,
+    (pr) => `MAX(0,MIN(${ref(pr, TOTAL_COST_COL)},${ref(pr, SALVAGE_COL)}))`,
   );
   for (let t = 0; t <= duration; t++) {
     if (t === duration && salvageTerms.length > 0) {
-      salvageCells.push(fmlCell(sumCellListFormula(salvageTerms), totalSalvage, FMT_IDR));
+      salvageCells.push(fmlCell(sumCellListFormula(salvageTerms), totalSalvage, FMT_IDR, { bold: true }));
     } else {
       salvageCells.push(numCell(0, FMT_IDR));
     }
   }
   salvageCells.push(
-    fmlCell(sumRangeFormula(salvageInflowRow, yearStartCol, salvageInflowRow, yearStartCol + duration), totalSalvage, FMT_IDR),
+    fmlCell(sumRangeFormula(salvageInflowRow, yearStartCol, salvageInflowRow, yearStartCol + duration), totalSalvage, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(salvageCells);
+  sb.addRow(salvageCells, { rowRole: 'inflow' });
 
   const wcReturnInflowRow = sb.nextRow;
   const wcReturnAmt = state.general.returnWorkingCapital ? wcInitial : 0;
   const wcRetCells: CellInput[] = [
-    'Pengembalian Modal Kerja',
+    '(+) Pengembalian Modal Kerja',
     state.general.returnWorkingCapital ? `Dikembalikan di Tahun ${duration}` : 'Tidak dikembalikan',
   ];
   for (let t = 0; t <= duration; t++) {
     if (t === duration && state.general.returnWorkingCapital) {
-      wcRetCells.push(fmlCell(ref(wcOutflowRow, yearStartCol), wcReturnAmt, FMT_IDR));
+      wcRetCells.push(fmlCell(ref(wcOutflowRow, yearStartCol), wcReturnAmt, FMT_IDR, { bold: true }));
     } else {
       wcRetCells.push(numCell(0, FMT_IDR));
     }
   }
   wcRetCells.push(
-    fmlCell(sumRangeFormula(wcReturnInflowRow, yearStartCol, wcReturnInflowRow, yearStartCol + duration), wcReturnAmt, FMT_IDR),
+    fmlCell(sumRangeFormula(wcReturnInflowRow, yearStartCol, wcReturnInflowRow, yearStartCol + duration), wcReturnAmt, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(wcRetCells);
+  sb.addRow(wcRetCells, { rowRole: 'inflow' });
+  sb.applyOuterBoxBorder(secBHeaderRow, 0, wcReturnInflowRow, totalCol, theme.accent);
 
   sb.addBlankRow(14);
 
   // Bagian C: Jadwal Penyusutan Garis Lurus per Aset
   sb.addSectionTitle('C. Jadwal Penyusutan Garis Lurus per Aset (Pengurang Pajak)', totalCol + 1);
-  sb.addRow(yearHeaders, 22);
+  const secCHeaderRow = sb.addRow(yearHeaders, {
+    rowRole: 'tableHeader',
+    defaultAlignFromCol: 2,
+    heightPt: 30,
+  });
 
   const depAssetRows: number[] = [];
   if (investments.length === 0) {
@@ -838,21 +1575,21 @@ function buildInvestmentSheet(
     const cells: CellInput[] = ['Tidak ada penyusutan', '-'];
     for (let t = 0; t <= duration; t++) cells.push(numCell(0, FMT_IDR));
     cells.push(fmlCell(sumRangeFormula(r0, yearStartCol, r0, yearStartCol + duration), 0, FMT_IDR));
-    sb.addRow(cells);
+    sb.addRow(cells, { rowRole: 'data', zebraIndex: 0 });
     depAssetRows.push(r0);
   } else {
     investments.forEach((item, idx) => {
       const sched = schedules[idx];
       const paramRow = assetParamRows[idx];
       const amtRow = assetOutflowRows[idx];
-      const isDepCell = ref(paramRow, 6);
-      const lifeCell = ref(paramRow, 7);
-      const salvCell = ref(paramRow, 8);
-      const totalCostCell = ref(paramRow, 9);
+      const isDepCell = ref(paramRow, DEP_FLAG_COL);
+      const lifeCell = ref(paramRow, LIFE_COL);
+      const salvCell = ref(paramRow, SALVAGE_COL);
+      const totalCostCell = ref(paramRow, TOTAL_COST_COL);
 
       const depRow = sb.nextRow;
       const cells: CellInput[] = [
-        `${idx + 1}. ${item.name || 'Aset'}`,
+        styledStr(`${idx + 1}. ${item.name || 'Aset'}`, { bold: true }),
         item.isDepreciable ? `Garis Lurus (${item.usefulLife} thn)` : 'Tidak disusutkan',
       ];
       let depSum = 0;
@@ -876,16 +1613,22 @@ function buildInvestmentSheet(
         }
       }
       cells.push(
-        fmlCell(sumRangeFormula(depRow, yearStartCol, depRow, yearStartCol + duration), depSum, FMT_IDR),
+        fmlCell(sumRangeFormula(depRow, yearStartCol, depRow, yearStartCol + duration), depSum, FMT_IDR, {
+          bold: true,
+        }),
       );
-      sb.addRow(cells);
+      sb.addRow(cells, {
+        rowRole: item.isDepreciable ? 'data' : 'helper',
+        zebraIndex: idx,
+      });
       depAssetRows.push(depRow);
 
       // Patch Section A "Penyusutan Thn 1" cell
       sb.setCell(
         assetParamRows[idx],
-        10,
+        DEP_Y1_COL,
         fmlCell(ref(depRow, yearStartCol + 1), sched.depreciationByYear[1] ?? 0, FMT_IDR),
+        { rowRole: 'data', zebraIndex: idx },
       );
     });
   }
@@ -903,14 +1646,15 @@ function buildInvestmentSheet(
   depTotalCells.push(
     fmlCell(sumRangeFormula(depTotalRow, yearStartCol, depTotalRow, yearStartCol + duration), depGrandTotal, FMT_IDR),
   );
-  sb.addRow(depTotalCells, 22);
+  sb.addRow(depTotalCells, { rowRole: 'total', heightPt: 24 });
+  sb.applyOuterBoxBorder(secCHeaderRow, 0, depTotalRow, totalCol, theme.accent);
 
-  const colWidths: number[] = [34, 28];
-  for (let t = 0; t <= duration; t++) colWidths.push(18);
-  colWidths.push(22);
+  const minColWidths: number[] = [34, 28];
+  for (let t = 0; t <= duration; t++) minColWidths.push(19);
+  minColWidths.push(22);
 
   return {
-    ws: sb.finalize(colWidths),
+    ws: sb.finalize(minColWidths, { xSplit: 2 }),
     capexTotalRow,
     wcOutflowRow,
     salvageInflowRow,
@@ -938,13 +1682,14 @@ function buildPaybackYearsFormula(
 }
 
 function buildCashFlowSheet(params: {
+  wb: ExcelJS.Workbook;
   state: ProjectState;
   result: FeasibilityResult;
   revMeta: ReturnType<typeof buildOperatingScheduleSheet>;
   opexMeta: ReturnType<typeof buildOperatingScheduleSheet>;
   invMeta: ReturnType<typeof buildInvestmentSheet>;
 }): {
-  ws: XLSX.WorkSheet;
+  ws: ExcelJS.Worksheet;
   yearStartCol: number;
   totalCol: number;
   waccParamCell: string;
@@ -967,53 +1712,63 @@ function buildCashFlowSheet(params: {
   simplePaybackYearsCell: string;
   discountedPaybackYearsCell: string;
 } {
-  const { state, result, revMeta, opexMeta, invMeta } = params;
+  const { wb, state, result, revMeta, opexMeta, invMeta } = params;
+  const theme = THEMES.cashflow;
   const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
   const baseYear = Math.round(state.general.baseYear || new Date().getFullYear());
   const discountRate = state.general.discountRate / 100;
-  const taxRate = Math.max(0, state.general.taxRate) / 100;
 
-  const sb = new SheetBuilder();
+  const sb = new StyledSheetBuilder(wb, SHEET_CASHFLOW, theme);
   const yearStartCol = 2; // C = Thn 0
   const totalCol = yearStartCol + duration + 1;
 
   sb.addBanner(
     'KERTAS KERJA PROYEKSI ARUS KAS & VALUASI (CASH FLOW MODEL)',
-    `Proyek: ${state.general.projectName || 'Tanpa Nama'} · Seluruh subtotal, pajak, arus kas bersih, dan PV terhubung dengan rumus Excel`,
+    `Proyek: ${state.general.projectName || 'Tanpa Nama'} · Seluruh subtotal, pajak, arus kas bersih, dan Present Value terhubung dengan rumus dinamis`,
     totalCol + 1,
   );
 
-  // Top Parameter Reference Strip so Cash Flow formulas are self-contained & transparent
-  const paramRow = sb.addRow([
-    'Parameter Model:',
-    'WACC / Discount Rate',
-    pctCell(state.general.discountRate),
-    'Tarif Pajak',
-    pctCell(state.general.taxRate),
-    'Kompensasi Rugi Fiskal:',
-    state.general.enableLossCarryForward ? 'Aktif' : 'Nonaktif',
-  ]);
-  const waccParamCell = ref(paramRow, 2);
-  const taxRateParamCell = ref(paramRow, 4);
+  // Top Parameter Reference Strip (Row idx 3 = Excel Row 4 -> C4 = WACC, E4 = Tax Rate)
+  const paramRow = sb.addRow(
+    [
+      styledStr('Parameter Model:', { role: 'paramLabel' }),
+      styledStr('WACC / Discount Rate', { role: 'paramLabel', align: 'right' }),
+      pctCell(state.general.discountRate, { role: 'paramInput', align: 'center' }),
+      styledStr('Tarif Pajak', { role: 'paramLabel', align: 'right' }),
+      pctCell(state.general.taxRate, { role: 'paramInput', align: 'center' }),
+      styledStr('Kompensasi Rugi Fiskal:', { role: 'paramLabel', align: 'right' }),
+      styledStr(state.general.enableLossCarryForward ? 'Aktif' : 'Nonaktif', {
+        role: state.general.enableLossCarryForward ? 'badgeGood' : 'badgeNeutral',
+        align: 'center',
+      }),
+    ],
+    { rowRole: 'paramBar', heightPt: 23 },
+  );
+  const waccParamCell = ref(paramRow, 2); // C4
+  const taxRateParamCell = ref(paramRow, 4); // E4
   sb.addBlankRow(10);
 
-  // Table Headers
+  // Table Headers (Row idx 5 = Excel Row 6 -> freeze ySplit: 6, xSplit: 2)
   const headers: CellInput[] = ['Komponen Keuangan', 'Catatan / Referensi'];
   for (let t = 0; t <= duration; t++) {
-    headers.push(`Thn ${t} (${baseYear + t})`);
+    headers.push(`Thn ${t}\n(${baseYear + t})`);
   }
   headers.push(`Total ${duration} Thn`);
-  sb.addRow(headers, 24);
+  const tableHeaderRow = sb.addRow(headers, {
+    rowRole: 'tableHeader',
+    defaultAlignFromCol: 2,
+    heightPt: 30,
+  });
 
   // A. Rincian Pendapatan
   sb.addSectionTitle('A. ARUS MASUK PENDAPATAN', totalCol + 1);
   const cfRevRows: number[] = [];
   if (state.revenues.length === 0) {
     const r = sb.nextRow;
-    const cells: CellInput[] = ['Pendapatan Operasional', 'Tidak ada item'];
+    const cells: CellInput[] = ['Pendapatan Operasional', styledStr('Tidak ada item', { role: 'ref' })];
     for (let t = 0; t <= duration; t++) cells.push(numCell(0, FMT_IDR));
-    cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), 0, FMT_IDR));
-    sb.addRow(cells);
+    cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), 0, FMT_IDR, { bold: true }));
+    sb.addRow(cells, { rowRole: 'data', zebraIndex: 0 });
     cfRevRows.push(r);
   } else {
     state.revenues.forEach((rev, idx) => {
@@ -1021,7 +1776,7 @@ function buildCashFlowSheet(params: {
       const srcRow = revMeta.itemEffectiveRows[idx];
       const cells: CellInput[] = [
         `Pendapatan: ${rev.name || `Sumber #${idx + 1}`}`,
-        `Ref: ${SHEET_REVENUE}`,
+        styledStr(`Ref: ${SHEET_REVENUE}`, { role: 'ref' }),
       ];
       let sum = 0;
       for (let t = 0; t <= duration; t++) {
@@ -1034,8 +1789,8 @@ function buildCashFlowSheet(params: {
           cells.push(fmlCell(ref(srcRow, srcCol, SHEET_REVENUE), val, FMT_IDR));
         }
       }
-      cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), sum, FMT_IDR));
-      sb.addRow(cells);
+      cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), sum, FMT_IDR, { bold: true }));
+      sb.addRow(cells, { rowRole: 'data', zebraIndex: idx });
       cfRevRows.push(r);
     });
   }
@@ -1059,7 +1814,7 @@ function buildCashFlowSheet(params: {
       FMT_IDR,
     ),
   );
-  sb.addRow(totRevCells, 21);
+  sb.addRow(totRevCells, { rowRole: 'subtotal', heightPt: 22 });
 
   sb.addBlankRow(8);
 
@@ -1068,10 +1823,10 @@ function buildCashFlowSheet(params: {
   const cfOpexRows: number[] = [];
   if (state.opex.length === 0 && !state.general.enableRevenueSharing) {
     const r = sb.nextRow;
-    const cells: CellInput[] = ['Biaya Operasional', 'Tidak ada item'];
+    const cells: CellInput[] = ['Biaya Operasional', styledStr('Tidak ada item', { role: 'ref' })];
     for (let t = 0; t <= duration; t++) cells.push(numCell(0, FMT_IDR));
-    cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), 0, FMT_IDR));
-    sb.addRow(cells);
+    cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), 0, FMT_IDR, { bold: true }));
+    sb.addRow(cells, { rowRole: 'data', zebraIndex: 0 });
     cfOpexRows.push(r);
   } else {
     state.opex.forEach((cost, idx) => {
@@ -1079,7 +1834,7 @@ function buildCashFlowSheet(params: {
       const srcRow = opexMeta.itemEffectiveRows[idx];
       const cells: CellInput[] = [
         `Biaya: ${cost.name || `Item #${idx + 1}`}`,
-        `Ref: ${SHEET_OPEX}`,
+        styledStr(`Ref: ${SHEET_OPEX}`, { role: 'ref' }),
       ];
       let sum = 0;
       for (let t = 0; t <= duration; t++) {
@@ -1092,8 +1847,8 @@ function buildCashFlowSheet(params: {
           cells.push(fmlCell(ref(srcRow, srcCol, SHEET_OPEX), val, FMT_IDR));
         }
       }
-      cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), sum, FMT_IDR));
-      sb.addRow(cells);
+      cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), sum, FMT_IDR, { bold: true }));
+      sb.addRow(cells, { rowRole: 'data', zebraIndex: idx });
       cfOpexRows.push(r);
     });
 
@@ -1102,7 +1857,7 @@ function buildCashFlowSheet(params: {
       const srcRow = opexMeta.revenueSharingRow;
       const cells: CellInput[] = [
         `Biaya: Revenue Sharing (${(state.general.revenueSharingRate ?? 0).toFixed(1)}%)`,
-        `Ref: ${SHEET_OPEX}`,
+        styledStr(`Ref: ${SHEET_OPEX}`, { role: 'ref' }),
       ];
       let sum = 0;
       for (let t = 0; t <= duration; t++) {
@@ -1115,8 +1870,8 @@ function buildCashFlowSheet(params: {
           cells.push(fmlCell(ref(srcRow, srcCol, SHEET_OPEX), val, FMT_IDR));
         }
       }
-      cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), sum, FMT_IDR));
-      sb.addRow(cells);
+      cells.push(fmlCell(sumRangeFormula(r, yearStartCol, r, yearStartCol + duration), sum, FMT_IDR, { bold: true }));
+      sb.addRow(cells, { rowRole: 'data', zebraIndex: state.opex.length });
       cfOpexRows.push(r);
     }
   }
@@ -1140,7 +1895,7 @@ function buildCashFlowSheet(params: {
       FMT_IDR,
     ),
   );
-  sb.addRow(totOpexCells, 21);
+  sb.addRow(totOpexCells, { rowRole: 'subtotal', heightPt: 22 });
 
   sb.addBlankRow(8);
 
@@ -1161,22 +1916,23 @@ function buildCashFlowSheet(params: {
   ebitdaCells.push(
     fmlCell(sumRangeFormula(ebitdaRow, yearStartCol, ebitdaRow, yearStartCol + duration), ebitdaSum, FMT_IDR),
   );
-  sb.addRow(ebitdaCells, 20);
+  sb.addRow(ebitdaCells, { rowRole: 'subtotal', heightPt: 22 });
 
   const depreciationRow = sb.nextRow;
-  const depCells: CellInput[] = ['(-) Penyusutan Aset', `Ref: ${SHEET_INVESTMENT}`];
+  const depCells: CellInput[] = ['(-) Penyusutan Aset', styledStr(`Ref: ${SHEET_INVESTMENT}`, { role: 'ref' })];
   let depSum = 0;
   for (let t = 0; t <= duration; t++) {
-    const c = yearStartCol + t;
     const invCol = invMeta.yearStartCol + t;
     const val = result.cashFlows[t]?.depreciation ?? 0;
     depSum += val;
     depCells.push(fmlCell(ref(invMeta.depTotalRow, invCol, SHEET_INVESTMENT), val, FMT_IDR));
   }
   depCells.push(
-    fmlCell(sumRangeFormula(depreciationRow, yearStartCol, depreciationRow, yearStartCol + duration), depSum, FMT_IDR),
+    fmlCell(sumRangeFormula(depreciationRow, yearStartCol, depreciationRow, yearStartCol + duration), depSum, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(depCells);
+  sb.addRow(depCells, { rowRole: 'data', zebraIndex: 0 });
 
   const ebtRow = sb.nextRow;
   const ebtCells: CellInput[] = ['Laba Sebelum Pajak (EBT)', 'EBITDA − Penyusutan'];
@@ -1190,9 +1946,9 @@ function buildCashFlowSheet(params: {
     );
   }
   ebtCells.push(
-    fmlCell(sumRangeFormula(ebtRow, yearStartCol, ebtRow, yearStartCol + duration), ebtSum, FMT_IDR),
+    fmlCell(sumRangeFormula(ebtRow, yearStartCol, ebtRow, yearStartCol + duration), ebtSum, FMT_IDR, { bold: true }),
   );
-  sb.addRow(ebtCells);
+  sb.addRow(ebtCells, { rowRole: 'data', zebraIndex: 1 });
 
   let lossAppliedRow: number | null = null;
   if (state.general.enableLossCarryForward) {
@@ -1230,8 +1986,8 @@ function buildCashFlowSheet(params: {
       fmlCell(sumRangeFormula(lossAppliedRow, yearStartCol, lossAppliedRow, yearStartCol + duration), lossSum, FMT_IDR),
     );
     balCells.push(fmlCell(ref(lossBalanceRow, yearStartCol + duration), runningLossBal, FMT_IDR));
-    sb.addRow(lossCells);
-    sb.addRow(balCells);
+    sb.addRow(lossCells, { rowRole: 'helper' });
+    sb.addRow(balCells, { rowRole: 'helper' });
   }
 
   const taxableRow = sb.nextRow;
@@ -1250,9 +2006,11 @@ function buildCashFlowSheet(params: {
     }
   }
   taxableCells.push(
-    fmlCell(sumRangeFormula(taxableRow, yearStartCol, taxableRow, yearStartCol + duration), taxableSum, FMT_IDR),
+    fmlCell(sumRangeFormula(taxableRow, yearStartCol, taxableRow, yearStartCol + duration), taxableSum, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(taxableCells);
+  sb.addRow(taxableCells, { rowRole: 'data', zebraIndex: 0 });
 
   const taxRow = sb.nextRow;
   const taxCells: CellInput[] = [
@@ -1271,9 +2029,9 @@ function buildCashFlowSheet(params: {
     );
   }
   taxCells.push(
-    fmlCell(sumRangeFormula(taxRow, yearStartCol, taxRow, yearStartCol + duration), taxSum, FMT_IDR),
+    fmlCell(sumRangeFormula(taxRow, yearStartCol, taxRow, yearStartCol + duration), taxSum, FMT_IDR, { bold: true }),
   );
-  sb.addRow(taxCells);
+  sb.addRow(taxCells, { rowRole: 'data', zebraIndex: 1 });
 
   const netIncomeRow = sb.nextRow;
   const niCells: CellInput[] = ['LABA BERSIH (NET INCOME)', 'EBT − Pajak Penghasilan'];
@@ -1291,7 +2049,7 @@ function buildCashFlowSheet(params: {
       FMT_IDR,
     ),
   );
-  sb.addRow(niCells, 21);
+  sb.addRow(niCells, { rowRole: 'subtotal', heightPt: 23 });
 
   sb.addBlankRow(8);
 
@@ -1299,7 +2057,10 @@ function buildCashFlowSheet(params: {
   sb.addSectionTitle('D. ARUS KAS OPERASIONAL, INVESTASI & TERMINAL', totalCol + 1);
 
   const salvageRow = sb.nextRow;
-  const salvageCells: CellInput[] = ['(+) Nilai Sisa Aset (Salvage)', `Ref: ${SHEET_INVESTMENT}`];
+  const salvageCells: CellInput[] = [
+    '(+) Nilai Sisa Aset (Salvage)',
+    styledStr(`Ref: ${SHEET_INVESTMENT}`, { role: 'ref' }),
+  ];
   let salvageSum = 0;
   for (let t = 0; t <= duration; t++) {
     const invCol = invMeta.yearStartCol + t;
@@ -1308,12 +2069,17 @@ function buildCashFlowSheet(params: {
     salvageCells.push(fmlCell(ref(invMeta.salvageInflowRow, invCol, SHEET_INVESTMENT), val, FMT_IDR));
   }
   salvageCells.push(
-    fmlCell(sumRangeFormula(salvageRow, yearStartCol, salvageRow, yearStartCol + duration), salvageSum, FMT_IDR),
+    fmlCell(sumRangeFormula(salvageRow, yearStartCol, salvageRow, yearStartCol + duration), salvageSum, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(salvageCells);
+  sb.addRow(salvageCells, { rowRole: 'data', zebraIndex: 0 });
 
   const wcRetRow = sb.nextRow;
-  const wcRetCells: CellInput[] = ['(+) Pengembalian Modal Kerja', `Ref: ${SHEET_INVESTMENT}`];
+  const wcRetCells: CellInput[] = [
+    '(+) Pengembalian Modal Kerja',
+    styledStr(`Ref: ${SHEET_INVESTMENT}`, { role: 'ref' }),
+  ];
   let wcRetSum = 0;
   for (let t = 0; t <= duration; t++) {
     const invCol = invMeta.yearStartCol + t;
@@ -1322,9 +2088,11 @@ function buildCashFlowSheet(params: {
     wcRetCells.push(fmlCell(ref(invMeta.wcReturnInflowRow, invCol, SHEET_INVESTMENT), val, FMT_IDR));
   }
   wcRetCells.push(
-    fmlCell(sumRangeFormula(wcRetRow, yearStartCol, wcRetRow, yearStartCol + duration), wcRetSum, FMT_IDR),
+    fmlCell(sumRangeFormula(wcRetRow, yearStartCol, wcRetRow, yearStartCol + duration), wcRetSum, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(wcRetCells);
+  sb.addRow(wcRetCells, { rowRole: 'data', zebraIndex: 1 });
 
   const operatingCfRow = sb.nextRow;
   const ocfCells: CellInput[] = [
@@ -1349,10 +2117,13 @@ function buildCashFlowSheet(params: {
   ocfCells.push(
     fmlCell(sumRangeFormula(operatingCfRow, yearStartCol, operatingCfRow, yearStartCol + duration), ocfSum, FMT_IDR),
   );
-  sb.addRow(ocfCells, 20);
+  sb.addRow(ocfCells, { rowRole: 'subtotal', heightPt: 22 });
 
   const capexOutflowRow = sb.nextRow;
-  const capexCells: CellInput[] = ['(-) Pengeluaran CapEx Aset', `Ref: ${SHEET_INVESTMENT}`];
+  const capexCells: CellInput[] = [
+    '(-) Pengeluaran CapEx Aset',
+    styledStr(`Ref: ${SHEET_INVESTMENT}`, { role: 'ref' }),
+  ];
   let capexSum = 0;
   for (let t = 0; t <= duration; t++) {
     const invCol = invMeta.yearStartCol + t;
@@ -1362,12 +2133,17 @@ function buildCashFlowSheet(params: {
     capexCells.push(fmlCell(ref(invMeta.capexTotalRow, invCol, SHEET_INVESTMENT), capexOnly, FMT_IDR));
   }
   capexCells.push(
-    fmlCell(sumRangeFormula(capexOutflowRow, yearStartCol, capexOutflowRow, yearStartCol + duration), capexSum, FMT_IDR),
+    fmlCell(sumRangeFormula(capexOutflowRow, yearStartCol, capexOutflowRow, yearStartCol + duration), capexSum, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(capexCells);
+  sb.addRow(capexCells, { rowRole: 'data', zebraIndex: 0 });
 
   const wcOutflowRow = sb.nextRow;
-  const wcOutCells: CellInput[] = ['(-) Modal Kerja Awal', `Ref: ${SHEET_INVESTMENT}`];
+  const wcOutCells: CellInput[] = [
+    '(-) Modal Kerja Awal',
+    styledStr(`Ref: ${SHEET_INVESTMENT}`, { role: 'ref' }),
+  ];
   const wcInitial = Math.max(0, state.general.initialWorkingCapital || 0);
   for (let t = 0; t <= duration; t++) {
     const invCol = invMeta.yearStartCol + t;
@@ -1376,9 +2152,11 @@ function buildCashFlowSheet(params: {
     );
   }
   wcOutCells.push(
-    fmlCell(sumRangeFormula(wcOutflowRow, yearStartCol, wcOutflowRow, yearStartCol + duration), wcInitial, FMT_IDR),
+    fmlCell(sumRangeFormula(wcOutflowRow, yearStartCol, wcOutflowRow, yearStartCol + duration), wcInitial, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(wcOutCells);
+  sb.addRow(wcOutCells, { rowRole: 'data', zebraIndex: 1 });
 
   const totalInvOutflowRow = sb.nextRow;
   const totInvOutCells: CellInput[] = ['TOTAL PENGELUARAN INVESTASI', 'CapEx + Modal Kerja Awal'];
@@ -1396,7 +2174,7 @@ function buildCashFlowSheet(params: {
       FMT_IDR,
     ),
   );
-  sb.addRow(totInvOutCells);
+  sb.addRow(totInvOutCells, { rowRole: 'subtotal', heightPt: 22 });
 
   sb.addBlankRow(8);
 
@@ -1417,7 +2195,7 @@ function buildCashFlowSheet(params: {
   ncfCells.push(
     fmlCell(sumRangeFormula(netCashFlowRow, yearStartCol, netCashFlowRow, yearStartCol + duration), ncfSum, FMT_IDR),
   );
-  sb.addRow(ncfCells, 22);
+  sb.addRow(ncfCells, { rowRole: 'hero', heightPt: 24 });
 
   const cumCashFlowRow = sb.nextRow;
   const cumCfCells: CellInput[] = ['Arus Kas Kumulatif', 'Saldo kas kumulatif proyek'];
@@ -1430,8 +2208,12 @@ function buildCashFlowSheet(params: {
         : fmlCell(`${ref(cumCashFlowRow, c - 1)}+${ref(netCashFlowRow, c)}`, val, FMT_IDR),
     );
   }
-  cumCfCells.push(fmlCell(ref(cumCashFlowRow, yearStartCol + duration), result.cashFlows[duration]?.cumulativeCashFlow ?? 0, FMT_IDR));
-  sb.addRow(cumCfCells);
+  cumCfCells.push(
+    fmlCell(ref(cumCashFlowRow, yearStartCol + duration), result.cashFlows[duration]?.cumulativeCashFlow ?? 0, FMT_IDR, {
+      bold: true,
+    }),
+  );
+  sb.addRow(cumCfCells, { rowRole: 'data', zebraIndex: 0 });
 
   const dfRow = sb.nextRow;
   const dfCells: CellInput[] = [`Faktor Diskonto (WACC ${state.general.discountRate}%)`, '1 / (1 + WACC)^t'];
@@ -1439,8 +2221,8 @@ function buildCashFlowSheet(params: {
     const val = discountRate > -1 ? 1 / Math.pow(1 + discountRate, t) : 0;
     dfCells.push(fmlCell(`1/((1+${waccParamCell})^${t})`, val, FMT_DF));
   }
-  dfCells.push('-');
-  sb.addRow(dfCells);
+  dfCells.push(styledStr('-', { align: 'center' }));
+  sb.addRow(dfCells, { rowRole: 'helper' });
 
   const pvOperatingCfRow = sb.nextRow;
   const pvOcfCells: CellInput[] = ['PV Arus Kas Operasional', 'OCF × Faktor Diskonto (Untuk PI)'];
@@ -1453,9 +2235,11 @@ function buildCashFlowSheet(params: {
     pvOcfCells.push(fmlCell(`${ref(operatingCfRow, c)}*${ref(dfRow, c)}`, val, FMT_IDR));
   }
   pvOcfCells.push(
-    fmlCell(sumRangeFormula(pvOperatingCfRow, yearStartCol, pvOperatingCfRow, yearStartCol + duration), pvOcfSum, FMT_IDR),
+    fmlCell(sumRangeFormula(pvOperatingCfRow, yearStartCol, pvOperatingCfRow, yearStartCol + duration), pvOcfSum, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(pvOcfCells);
+  sb.addRow(pvOcfCells, { rowRole: 'data', zebraIndex: 0 });
 
   const pvInvestmentOutflowRow = sb.nextRow;
   const pvInvCells: CellInput[] = ['PV Pengeluaran Investasi', 'Investasi × Faktor Diskonto (Untuk PI)'];
@@ -1468,9 +2252,11 @@ function buildCashFlowSheet(params: {
     pvInvCells.push(fmlCell(`${ref(totalInvOutflowRow, c)}*${ref(dfRow, c)}`, val, FMT_IDR));
   }
   pvInvCells.push(
-    fmlCell(sumRangeFormula(pvInvestmentOutflowRow, yearStartCol, pvInvestmentOutflowRow, yearStartCol + duration), pvInvSum, FMT_IDR),
+    fmlCell(sumRangeFormula(pvInvestmentOutflowRow, yearStartCol, pvInvestmentOutflowRow, yearStartCol + duration), pvInvSum, FMT_IDR, {
+      bold: true,
+    }),
   );
-  sb.addRow(pvInvCells);
+  sb.addRow(pvInvCells, { rowRole: 'data', zebraIndex: 1 });
 
   const pvCashFlowRow = sb.nextRow;
   const pvCells: CellInput[] = ['PRESENT VALUE (PV) ARUS KAS BERSIH', 'NCF × Faktor Diskonto'];
@@ -1482,7 +2268,7 @@ function buildCashFlowSheet(params: {
   pvCells.push(
     fmlCell(sumRangeFormula(pvCashFlowRow, yearStartCol, pvCashFlowRow, yearStartCol + duration), result.npv, FMT_IDR),
   );
-  sb.addRow(pvCells, 22);
+  sb.addRow(pvCells, { rowRole: 'subtotal', heightPt: 23 });
 
   const cumPvRow = sb.nextRow;
   const cumPvCells: CellInput[] = ['PV ARUS KAS KUMULATIF', 'Saldo PV kumulatif (= NPV di akhir)'];
@@ -1496,37 +2282,60 @@ function buildCashFlowSheet(params: {
     );
   }
   cumPvCells.push(fmlCell(ref(cumPvRow, yearStartCol + duration), result.npv, FMT_IDR));
-  sb.addRow(cumPvCells, 22);
+  sb.addRow(cumPvCells, { rowRole: 'total', heightPt: 25 });
+  sb.applyOuterBoxBorder(tableHeaderRow, 0, cumPvRow, totalCol, theme.accent);
 
-  sb.addBlankRow(8);
+  sb.addBlankRow(10);
+
+  // Payback helper box
+  sb.addSectionTitle('F. PERHITUNGAN INTERPOLASI PAYBACK PERIOD', 4);
   const simplePbRow = sb.nextRow;
   const simplePbNum = result.simplePayback.achieved && result.simplePayback.totalYears !== null
     ? result.simplePayback.totalYears
     : -1;
-  sb.addRow([
-    'Payback Period Sederhana (Tahun)',
-    'Interpolasi arus kas kumulatif (-1 = belum tercapai)',
-    fmlCell(buildPaybackYearsFormula(cumCashFlowRow, yearStartCol, duration), simplePbNum, '0.0000'),
-  ]);
+  sb.addRow(
+    [
+      styledStr('Payback Period Sederhana (Tahun)', { bold: true }),
+      'Interpolasi arus kas kumulatif (-1 = belum tercapai)',
+      fmlCell(buildPaybackYearsFormula(cumCashFlowRow, yearStartCol, duration), simplePbNum, '0.0000', {
+        bold: true,
+      }),
+      styledStr(result.simplePayback.formatted, {
+        role: result.isPaybackFeasible ? 'badgeGood' : 'badgeWarn',
+        align: 'center',
+      }),
+    ],
+    { rowRole: 'data', zebraIndex: 0 },
+  );
   const simplePaybackYearsCell = ref(simplePbRow, yearStartCol);
 
   const discPbRow = sb.nextRow;
   const discPbNum = result.discountedPayback.achieved && result.discountedPayback.totalYears !== null
     ? result.discountedPayback.totalYears
     : -1;
-  sb.addRow([
-    'Payback Period Terdiskonto (Tahun)',
-    'Interpolasi PV kumulatif (-1 = belum tercapai)',
-    fmlCell(buildPaybackYearsFormula(cumPvRow, yearStartCol, duration), discPbNum, '0.0000'),
-  ]);
+  sb.addRow(
+    [
+      styledStr('Payback Period Terdiskonto (Tahun)', { bold: true }),
+      'Interpolasi PV kumulatif (-1 = belum tercapai)',
+      fmlCell(buildPaybackYearsFormula(cumPvRow, yearStartCol, duration), discPbNum, '0.0000', {
+        bold: true,
+      }),
+      styledStr(result.discountedPayback.formatted, {
+        role: result.discountedPayback.achieved ? 'badgeGood' : 'badgeWarn',
+        align: 'center',
+      }),
+    ],
+    { rowRole: 'data', zebraIndex: 1 },
+  );
   const discountedPaybackYearsCell = ref(discPbRow, yearStartCol);
+  sb.applyOuterBoxBorder(simplePbRow, 0, discPbRow, 3, theme.accent);
 
-  const colWidths: number[] = [38, 34];
-  for (let t = 0; t <= duration; t++) colWidths.push(18);
-  colWidths.push(22);
+  const minColWidths: number[] = [38, 34];
+  for (let t = 0; t <= duration; t++) minColWidths.push(19);
+  minColWidths.push(22);
 
   return {
-    ws: sb.finalize(colWidths),
+    ws: sb.finalize(minColWidths, { xSplit: 2, ySplit: 6 }),
     yearStartCol,
     totalCol,
     waccParamCell,
@@ -1552,14 +2361,16 @@ function buildCashFlowSheet(params: {
 }
 
 function buildSummarySheet(params: {
+  wb: ExcelJS.Workbook;
   state: ProjectState;
   result: FeasibilityResult;
   cfMeta: ReturnType<typeof buildCashFlowSheet>;
-}): XLSX.WorkSheet {
-  const { state, result, cfMeta } = params;
+}): ExcelJS.Worksheet {
+  const { wb, state, result, cfMeta } = params;
+  const theme = THEMES.summary;
   const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
   const baseYear = Math.round(state.general.baseYear || new Date().getFullYear());
-  const sb = new SheetBuilder();
+  const sb = new StyledSheetBuilder(wb, SHEET_SUMMARY, theme);
 
   const exportedAt = new Date().toLocaleDateString('id-ID', {
     day: '2-digit',
@@ -1567,153 +2378,244 @@ function buildSummarySheet(params: {
     year: 'numeric',
   });
 
+  // Rows 0..1: Banner
   sb.addBanner(
     'KERTAS KERJA STUDI KELAYAKAN BISNIS & PROYEK',
-    `Nama Proyek: ${state.general.projectName || 'Tanpa Nama'} · Tanggal Ekspor: ${exportedAt}`,
+    `Nama Proyek: ${state.general.projectName || 'Tanpa Nama'} · Tanggal Ekspor: ${exportedAt} · Horizon ${duration} Tahun`,
     4,
   );
 
-  // Bagian A: Parameter Umum & Kebijakan
+  // Row 3: Bagian A Header (keep exact row positions so B9 = WACC & B10 = Tax Rate)
   sb.addSectionTitle('A. PARAMETER UMUM & ASUMSI MODEL', 4);
-  sb.addRow(['Parameter', 'Nilai', 'Satuan / Ketentuan', 'Keterangan'], 22);
-  sb.addRow(['Nama Proyek / Bisnis', state.general.projectName || '-', 'Identitas', '']);
-  sb.addRow(['Tahun Dasar (Tahun ke-0)', baseYear, 'Tahun Kalender', 'Awal periode investasi']);
-  const durationRow = sb.addRow([
-    'Horizon Analisis',
-    duration,
-    'Tahun',
-    `Periode ${baseYear} – ${baseYear + duration}`,
-  ]);
-  const waccRow = sb.addRow([
-    'Discount Rate / WACC',
-    fmlCell(`${qSheet(SHEET_CASHFLOW)}!${cfMeta.waccParamCell}`, state.general.discountRate / 100, FMT_PCT),
-    'Per Tahun',
-    'Biaya modal / tingkat pengembalian minimum',
-  ]);
-  sb.addRow([
-    'Tarif Pajak Penghasilan',
-    fmlCell(`${qSheet(SHEET_CASHFLOW)}!${cfMeta.taxRateParamCell}`, Math.max(0, state.general.taxRate) / 100, FMT_PCT),
-    'Dari Laba Kena Pajak',
-    state.general.enableLossCarryForward
-      ? 'Dengan kompensasi kerugian fiskal'
-      : 'Tanpa kompensasi kerugian fiskal',
-  ]);
-  sb.addRow([
-    'Modal Kerja Awal',
-    fmlCell(
-      ref(cfMeta.wcOutflowRow, cfMeta.yearStartCol, SHEET_CASHFLOW),
-      state.general.initialWorkingCapital,
-      FMT_IDR,
-    ),
-    'Rupiah (Thn 0)',
-    state.general.returnWorkingCapital
-      ? `Dikembalikan di Tahun ${duration}`
-      : 'Tidak dikembalikan di akhir proyek',
-  ]);
-  sb.addRow([
-    'Skema Revenue Sharing',
-    state.general.enableRevenueSharing
-      ? pctCell(state.general.revenueSharingRate ?? 0)
-      : 'Tidak Aktif',
-    '% Pendapatan Kotor',
-    state.general.enableRevenueSharing
-      ? `Total ${duration} Thn: Rp ${Math.round(result.totalRevenueSharingNominal).toLocaleString('id-ID')}`
-      : 'Komisi/bagi hasil tidak diaktifkan',
-  ]);
+  const secAHeader = sb.addRow(['Parameter', 'Nilai', 'Satuan / Ketentuan', 'Keterangan'], {
+    rowRole: 'tableHeader',
+  });
+  sb.setCell(secAHeader, 1, styledStr('Nilai', { align: 'right' }), { rowRole: 'tableHeader' });
+
+  sb.addRow(
+    [
+      styledStr('Nama Proyek / Bisnis', { bold: true }),
+      styledStr(state.general.projectName || '-', { align: 'right', bold: true }),
+      'Identitas Proyek',
+      'Nama unit usaha / investasi yang dievaluasi',
+    ],
+    { rowRole: 'data', zebraIndex: 0 },
+  );
+  sb.addRow(
+    [
+      'Tahun Dasar (Tahun ke-0)',
+      numCell(baseYear, '0', { role: 'input' }),
+      'Tahun Kalender',
+      'Awal periode investasi',
+    ],
+    { rowRole: 'data', zebraIndex: 1 },
+  );
+  const durationRow = sb.addRow(
+    [
+      'Horizon Analisis',
+      numCell(duration, '0', { role: 'input' }),
+      'Tahun',
+      `Periode ${baseYear} – ${baseYear + duration}`,
+    ],
+    { rowRole: 'data', zebraIndex: 0 },
+  );
+  // Row 8 (Excel Row 9): B9 MUST be '5. Proyeksi Arus Kas'!C4
+  const waccRow = sb.addRow(
+    [
+      styledStr('Discount Rate / WACC', { bold: true }),
+      fmlCell(`${qSheet(SHEET_CASHFLOW)}!${cfMeta.waccParamCell}`, state.general.discountRate / 100, FMT_PCT, {
+        role: 'input',
+        bold: true,
+      }),
+      'Per Tahun',
+      'Biaya modal / tingkat pengembalian minimum',
+    ],
+    { rowRole: 'data', zebraIndex: 1 },
+  );
+  // Row 9 (Excel Row 10): B10 MUST be '5. Proyeksi Arus Kas'!E4
+  sb.addRow(
+    [
+      styledStr('Tarif Pajak Penghasilan', { bold: true }),
+      fmlCell(`${qSheet(SHEET_CASHFLOW)}!${cfMeta.taxRateParamCell}`, Math.max(0, state.general.taxRate) / 100, FMT_PCT, {
+        role: 'input',
+        bold: true,
+      }),
+      'Dari Laba Kena Pajak',
+      state.general.enableLossCarryForward
+        ? 'Dengan kompensasi kerugian fiskal'
+        : 'Tanpa kompensasi kerugian fiskal',
+    ],
+    { rowRole: 'data', zebraIndex: 0 },
+  );
+  sb.addRow(
+    [
+      'Modal Kerja Awal',
+      fmlCell(
+        ref(cfMeta.wcOutflowRow, cfMeta.yearStartCol, SHEET_CASHFLOW),
+        state.general.initialWorkingCapital,
+        FMT_IDR,
+        { bold: true },
+      ),
+      'Rupiah (Thn 0)',
+      state.general.returnWorkingCapital
+        ? `Dikembalikan di Tahun ${duration}`
+        : 'Tidak dikembalikan di akhir proyek',
+    ],
+    { rowRole: 'data', zebraIndex: 1 },
+  );
+  const revShareRow = sb.addRow(
+    [
+      'Skema Revenue Sharing',
+      state.general.enableRevenueSharing
+        ? pctCell(state.general.revenueSharingRate ?? 0, { bold: true })
+        : styledStr('Tidak Aktif', { align: 'right', role: 'muted' }),
+      '% Pendapatan Kotor',
+      state.general.enableRevenueSharing
+        ? `Total ${duration} Thn: Rp ${Math.round(result.totalRevenueSharingNominal).toLocaleString('id-ID')}`
+        : 'Komisi/bagi hasil tidak diaktifkan',
+    ],
+    { rowRole: 'data', zebraIndex: 0 },
+  );
+  sb.applyOuterBoxBorder(secAHeader, 0, revShareRow, 3, theme.accent);
 
   sb.addBlankRow(14);
 
   // Bagian B: Ringkasan Keuangan Proyek
   sb.addSectionTitle('B. RINGKASAN KINERJA KEUANGAN (AKUMULASI SELAMA PROYEK)', 4);
-  sb.addRow(['Pos Keuangan', 'Nilai Akumulasi (Rp)', 'Sumber Sheet', 'Catatan'], 22);
+  const secBHeader = sb.addRow(['Pos Keuangan', 'Nilai Akumulasi (Rp)', 'Sumber Sheet', 'Catatan'], {
+    rowRole: 'tableHeader',
+  });
+  sb.setCell(secBHeader, 1, styledStr('Nilai Akumulasi (Rp)', { align: 'right' }), {
+    rowRole: 'tableHeader',
+  });
 
   const totalCapexNominal =
     result.totalInvestmentNominal - Math.max(0, state.general.initialWorkingCapital || 0);
-  sb.addRow([
-    'Total Belanja Modal Aset (CapEx)',
-    fmlCell(ref(cfMeta.capexOutflowRow, cfMeta.totalCol, SHEET_CASHFLOW), totalCapexNominal, FMT_IDR),
-    SHEET_INVESTMENT,
-    `${state.investments.length} item investasi`,
-  ]);
-  const totalInvRow = sb.addRow([
-    'Total Investasi + Modal Kerja',
-    fmlCell(ref(cfMeta.totalInvOutflowRow, cfMeta.totalCol, SHEET_CASHFLOW), result.totalInvestmentNominal, FMT_IDR),
-    SHEET_CASHFLOW,
-    'Total arus kas keluar investasi',
-  ]);
-  sb.addRow([
-    'Total Pendapatan Kotor',
-    fmlCell(ref(cfMeta.totalRevenueRow, cfMeta.totalCol, SHEET_CASHFLOW), result.totalRevenueNominal, FMT_IDR),
-    SHEET_REVENUE,
-    `${state.revenues.length} sumber pendapatan`,
-  ]);
-  sb.addRow([
-    'Total Biaya Operasional',
-    fmlCell(ref(cfMeta.totalOpexRow, cfMeta.totalCol, SHEET_CASHFLOW), result.totalOpexNominal, FMT_IDR),
-    SHEET_OPEX,
-    `${state.opex.length} item biaya operasional`,
-  ]);
-  sb.addRow([
-    'Total EBITDA',
-    fmlCell(
-      ref(cfMeta.ebitdaRow, cfMeta.totalCol, SHEET_CASHFLOW),
-      result.totalRevenueNominal - result.totalOpexNominal,
-      FMT_IDR,
-    ),
-    SHEET_CASHFLOW,
-    'Laba sebelum penyusutan & pajak',
-  ]);
-  sb.addRow([
-    'Total Penyusutan Aset',
-    fmlCell(
-      ref(cfMeta.depreciationRow, cfMeta.totalCol, SHEET_CASHFLOW),
-      result.cashFlows.reduce((s, c) => s + c.depreciation, 0),
-      FMT_IDR,
-    ),
-    SHEET_INVESTMENT,
-    'Beban non-kas pengurang pajak',
-  ]);
-  sb.addRow([
-    'Total Laba Bersih (Net Income)',
-    fmlCell(ref(cfMeta.netIncomeRow, cfMeta.totalCol, SHEET_CASHFLOW), result.totalNetProfitNominal, FMT_IDR),
-    SHEET_CASHFLOW,
-    'Akumulasi laba bersih setelah pajak',
-  ]);
-  sb.addRow([
-    'Saldo Arus Kas Kumulatif Akhir',
-    fmlCell(
-      ref(cfMeta.cumCashFlowRow, cfMeta.totalCol, SHEET_CASHFLOW),
-      result.cashFlows[duration]?.cumulativeCashFlow ?? 0,
-      FMT_IDR,
-    ),
-    SHEET_CASHFLOW,
-    'Posisi kas bersih akhir proyek (tanpa diskonto)',
-  ]);
+  sb.addRow(
+    [
+      'Total Belanja Modal Aset (CapEx)',
+      fmlCell(ref(cfMeta.capexOutflowRow, cfMeta.totalCol, SHEET_CASHFLOW), totalCapexNominal, FMT_IDR),
+      styledStr(SHEET_INVESTMENT, { role: 'ref' }),
+      `${state.investments.length} item investasi`,
+    ],
+    { rowRole: 'data', zebraIndex: 0 },
+  );
+  sb.addRow(
+    [
+      styledStr('Total Investasi + Modal Kerja', { bold: true }),
+      fmlCell(ref(cfMeta.totalInvOutflowRow, cfMeta.totalCol, SHEET_CASHFLOW), result.totalInvestmentNominal, FMT_IDR, {
+        bold: true,
+      }),
+      styledStr(SHEET_CASHFLOW, { role: 'ref' }),
+      'Total arus kas keluar investasi',
+    ],
+    { rowRole: 'subtotal', heightPt: 22 },
+  );
+  sb.addRow(
+    [
+      'Total Pendapatan Kotor',
+      fmlCell(ref(cfMeta.totalRevenueRow, cfMeta.totalCol, SHEET_CASHFLOW), result.totalRevenueNominal, FMT_IDR),
+      styledStr(SHEET_REVENUE, { role: 'ref' }),
+      `${state.revenues.length} sumber pendapatan`,
+    ],
+    { rowRole: 'data', zebraIndex: 0 },
+  );
+  sb.addRow(
+    [
+      'Total Biaya Operasional',
+      fmlCell(ref(cfMeta.totalOpexRow, cfMeta.totalCol, SHEET_CASHFLOW), result.totalOpexNominal, FMT_IDR),
+      styledStr(SHEET_OPEX, { role: 'ref' }),
+      `${state.opex.length} item biaya operasional`,
+    ],
+    { rowRole: 'data', zebraIndex: 1 },
+  );
+  sb.addRow(
+    [
+      styledStr('Total EBITDA', { bold: true }),
+      fmlCell(
+        ref(cfMeta.ebitdaRow, cfMeta.totalCol, SHEET_CASHFLOW),
+        result.totalRevenueNominal - result.totalOpexNominal,
+        FMT_IDR,
+        { bold: true },
+      ),
+      styledStr(SHEET_CASHFLOW, { role: 'ref' }),
+      'Laba sebelum penyusutan & pajak',
+    ],
+    { rowRole: 'subtotal', heightPt: 22 },
+  );
+  sb.addRow(
+    [
+      'Total Penyusutan Aset',
+      fmlCell(
+        ref(cfMeta.depreciationRow, cfMeta.totalCol, SHEET_CASHFLOW),
+        result.cashFlows.reduce((s, c) => s + c.depreciation, 0),
+        FMT_IDR,
+      ),
+      styledStr(SHEET_INVESTMENT, { role: 'ref' }),
+      'Beban non-kas pengurang pajak',
+    ],
+    { rowRole: 'data', zebraIndex: 0 },
+  );
+  sb.addRow(
+    [
+      styledStr('Total Laba Bersih (Net Income)', { bold: true }),
+      fmlCell(ref(cfMeta.netIncomeRow, cfMeta.totalCol, SHEET_CASHFLOW), result.totalNetProfitNominal, FMT_IDR, {
+        bold: true,
+      }),
+      styledStr(SHEET_CASHFLOW, { role: 'ref' }),
+      'Akumulasi laba bersih setelah pajak',
+    ],
+    { rowRole: 'subtotal', heightPt: 22 },
+  );
+  const lastFinRow = sb.addRow(
+    [
+      styledStr('Saldo Arus Kas Kumulatif Akhir', { bold: true }),
+      fmlCell(
+        ref(cfMeta.cumCashFlowRow, cfMeta.totalCol, SHEET_CASHFLOW),
+        result.cashFlows[duration]?.cumulativeCashFlow ?? 0,
+        FMT_IDR,
+      ),
+      styledStr(SHEET_CASHFLOW, { role: 'ref' }),
+      'Posisi kas bersih akhir proyek (tanpa diskonto)',
+    ],
+    { rowRole: 'total', heightPt: 24 },
+  );
+  sb.applyOuterBoxBorder(secBHeader, 0, lastFinRow, 3, theme.accent);
 
   sb.addBlankRow(14);
 
   // Bagian C: Indikator Kelayakan Investasi
   sb.addSectionTitle('C. INDIKATOR KELAYAKAN INVESTASI & KEPUTUSAN', 4);
-  sb.addRow(['Indikator Kelayakan', 'Hasil Hitungan', 'Kriteria Layak', 'Status'], 22);
+  const secCHeader = sb.addRow(['Indikator Kelayakan', 'Hasil Hitungan', 'Kriteria Layak', 'Status'], {
+    rowRole: 'tableHeader',
+  });
+  sb.setCell(secCHeader, 1, styledStr('Hasil Hitungan', { align: 'right' }), { rowRole: 'tableHeader' });
+  sb.setCell(secCHeader, 2, styledStr('Kriteria Layak', { align: 'center' }), { rowRole: 'tableHeader' });
+  sb.setCell(secCHeader, 3, styledStr('Status', { align: 'center' }), { rowRole: 'tableHeader' });
 
   const ncfStartCol = cfMeta.yearStartCol;
   const ncfYear1Col = cfMeta.yearStartCol + 1;
   const ncfEndCol = cfMeta.yearStartCol + duration;
 
   const npvRow = sb.nextRow;
-  sb.addRow([
-    'Net Present Value (NPV)',
-    fmlCell(
-      `NPV(${ref(waccRow, 1)},${range(cfMeta.netCashFlowRow, ncfYear1Col, cfMeta.netCashFlowRow, ncfEndCol, SHEET_CASHFLOW)})+${ref(cfMeta.netCashFlowRow, ncfStartCol, SHEET_CASHFLOW)}`,
-      result.npv,
-      FMT_IDR,
-    ),
-    '> Rp 0',
-    strFmlCell(
-      `IF(${ref(npvRow, 1)}>0,"LAYAK","TIDAK LAYAK")`,
-      result.isNpvFeasible ? 'LAYAK' : 'TIDAK LAYAK',
-    ),
-  ]);
+  sb.addRow(
+    [
+      styledStr('Net Present Value (NPV)', { bold: true }),
+      fmlCell(
+        `NPV(${ref(waccRow, 1)},${range(cfMeta.netCashFlowRow, ncfYear1Col, cfMeta.netCashFlowRow, ncfEndCol, SHEET_CASHFLOW)})+${ref(cfMeta.netCashFlowRow, ncfStartCol, SHEET_CASHFLOW)}`,
+        result.npv,
+        FMT_IDR,
+        { bold: true },
+      ),
+      styledStr('> Rp 0', { align: 'center' }),
+      strFmlCell(
+        `IF(${ref(npvRow, 1)}>0,"LAYAK","TIDAK LAYAK")`,
+        result.isNpvFeasible ? 'LAYAK' : 'TIDAK LAYAK',
+        { role: result.isNpvFeasible ? 'badgeGood' : 'badgeBad', align: 'center' },
+      ),
+    ],
+    { rowRole: 'data', zebraIndex: 0, heightPt: 22 },
+  );
 
   let irrRow: number | null = null;
   if (result.irr.value !== null) {
@@ -1723,26 +2625,34 @@ function buildSummarySheet(params: {
       -0.95,
       Math.min(5, Number((result.irr.value / 100).toFixed(4))),
     );
-    sb.addRow([
-      'Internal Rate of Return (IRR)',
-      fmlCell(
-        `IFERROR(IRR(${irrRange},${ref(waccRow, 1)}),IFERROR(IRR(${irrRange},0.25),IFERROR(IRR(${irrRange},-0.2),IRR(${irrRange},${irrHintDecimal}))))`,
-        result.irr.value / 100,
-        FMT_PCT,
-      ),
-      `> WACC (${state.general.discountRate}%)`,
-      strFmlCell(
-        `IF(${ref(irrRow, 1)}>${ref(waccRow, 1)},"LAYAK","TIDAK LAYAK")`,
-        result.isIrrFeasible ? 'LAYAK' : 'TIDAK LAYAK',
-      ),
-    ]);
+    sb.addRow(
+      [
+        styledStr('Internal Rate of Return (IRR)', { bold: true }),
+        fmlCell(
+          `IFERROR(IRR(${irrRange},${ref(waccRow, 1)}),IFERROR(IRR(${irrRange},0.25),IFERROR(IRR(${irrRange},-0.2),IRR(${irrRange},${irrHintDecimal}))))`,
+          result.irr.value / 100,
+          FMT_PCT,
+          { bold: true },
+        ),
+        styledStr(`> WACC (${state.general.discountRate}%)`, { align: 'center' }),
+        strFmlCell(
+          `IF(${ref(irrRow, 1)}>${ref(waccRow, 1)},"LAYAK","TIDAK LAYAK")`,
+          result.isIrrFeasible ? 'LAYAK' : 'TIDAK LAYAK',
+          { role: result.isIrrFeasible ? 'badgeGood' : 'badgeBad', align: 'center' },
+        ),
+      ],
+      { rowRole: 'data', zebraIndex: 1, heightPt: 22 },
+    );
   } else {
-    sb.addRow([
-      'Internal Rate of Return (IRR)',
-      result.irr.message,
-      `> WACC (${state.general.discountRate}%)`,
-      'TIDAK LAYAK',
-    ]);
+    sb.addRow(
+      [
+        styledStr('Internal Rate of Return (IRR)', { bold: true }),
+        styledStr(result.irr.message, { align: 'right', role: 'muted' }),
+        styledStr(`> WACC (${state.general.discountRate}%)`, { align: 'center' }),
+        styledStr('TIDAK LAYAK', { role: 'badgeBad', align: 'center' }),
+      ],
+      { rowRole: 'data', zebraIndex: 1, heightPt: 22 },
+    );
   }
 
   let piRow: number | null = null;
@@ -1750,80 +2660,199 @@ function buildSummarySheet(params: {
     piRow = sb.nextRow;
     const pvOcfTotalRef = ref(cfMeta.pvOperatingCfRow, cfMeta.totalCol, SHEET_CASHFLOW);
     const pvInvTotalRef = ref(cfMeta.pvInvestmentOutflowRow, cfMeta.totalCol, SHEET_CASHFLOW);
-    sb.addRow([
-      'Profitability Index (PI)',
-      fmlCell(
-        `IF(${pvInvTotalRef}>0.000001,${pvOcfTotalRef}/${pvInvTotalRef},0)`,
-        result.pi,
-        FMT_IDX,
-      ),
-      '> 1,00x',
-      strFmlCell(
-        `IF(${ref(piRow, 1)}>1,"LAYAK","TIDAK LAYAK")`,
-        result.isPiFeasible ? 'LAYAK' : 'TIDAK LAYAK',
-      ),
-    ]);
+    sb.addRow(
+      [
+        styledStr('Profitability Index (PI)', { bold: true }),
+        fmlCell(
+          `IF(${pvInvTotalRef}>0.000001,${pvOcfTotalRef}/${pvInvTotalRef},0)`,
+          result.pi,
+          FMT_IDX,
+          { bold: true },
+        ),
+        styledStr('> 1,00x', { align: 'center' }),
+        strFmlCell(
+          `IF(${ref(piRow, 1)}>1,"LAYAK","TIDAK LAYAK")`,
+          result.isPiFeasible ? 'LAYAK' : 'TIDAK LAYAK',
+          { role: result.isPiFeasible ? 'badgeGood' : 'badgeBad', align: 'center' },
+        ),
+      ],
+      { rowRole: 'data', zebraIndex: 0, heightPt: 22 },
+    );
   } else {
-    sb.addRow(['Profitability Index (PI)', 'N/A', '> 1,00x', result.isPiFeasible ? 'LAYAK' : 'TIDAK LAYAK']);
+    sb.addRow(
+      [
+        styledStr('Profitability Index (PI)', { bold: true }),
+        styledStr('N/A', { align: 'right', role: 'muted' }),
+        styledStr('> 1,00x', { align: 'center' }),
+        styledStr(result.isPiFeasible ? 'LAYAK' : 'TIDAK LAYAK', {
+          role: result.isPiFeasible ? 'badgeGood' : 'badgeBad',
+          align: 'center',
+        }),
+      ],
+      { rowRole: 'data', zebraIndex: 0, heightPt: 22 },
+    );
   }
 
   const durCellRef = ref(durationRow, 1);
   const simplePbRef = `${qSheet(SHEET_CASHFLOW)}!${cfMeta.simplePaybackYearsCell}`;
   const simplePbYrs = `(INT(${simplePbRef})+IF(ROUND((${simplePbRef}-INT(${simplePbRef}))*12,0)>=12,1,0))`;
   const simplePbMths = `IF(ROUND((${simplePbRef}-INT(${simplePbRef}))*12,0)>=12,0,ROUND((${simplePbRef}-INT(${simplePbRef}))*12,0))`;
-  sb.addRow([
-    'Payback Period (Sederhana)',
-    strFmlCell(
-      `IF(${simplePbRef}<0,"Tidak tercapai (> "&${durCellRef}&" thn)",${simplePbYrs}&" tahun "&${simplePbMths}&" bulan")`,
-      result.simplePayback.formatted,
-    ),
-    `<= ${duration} tahun`,
-    strFmlCell(
-      `IF(AND(${simplePbRef}>=0,${simplePbRef}<=${durCellRef}),"TERCAPAI","MELEBIHI PERIODE")`,
-      result.isPaybackFeasible ? 'TERCAPAI' : 'MELEBIHI PERIODE',
-    ),
-  ]);
+  sb.addRow(
+    [
+      'Payback Period (Sederhana)',
+      strFmlCell(
+        `IF(${simplePbRef}<0,"Tidak tercapai (> "&${durCellRef}&" thn)",${simplePbYrs}&" tahun "&${simplePbMths}&" bulan")`,
+        result.simplePayback.formatted,
+        { align: 'right', bold: true },
+      ),
+      styledStr(`<= ${duration} tahun`, { align: 'center' }),
+      strFmlCell(
+        `IF(AND(${simplePbRef}>=0,${simplePbRef}<=${durCellRef}),"TERCAPAI","MELEBIHI PERIODE")`,
+        result.isPaybackFeasible ? 'TERCAPAI' : 'MELEBIHI PERIODE',
+        { role: result.isPaybackFeasible ? 'badgeGood' : 'badgeWarn', align: 'center' },
+      ),
+    ],
+    { rowRole: 'data', zebraIndex: 1, heightPt: 22 },
+  );
 
   const discPbRef = `${qSheet(SHEET_CASHFLOW)}!${cfMeta.discountedPaybackYearsCell}`;
   const discPbYrs = `(INT(${discPbRef})+IF(ROUND((${discPbRef}-INT(${discPbRef}))*12,0)>=12,1,0))`;
   const discPbMths = `IF(ROUND((${discPbRef}-INT(${discPbRef}))*12,0)>=12,0,ROUND((${discPbRef}-INT(${discPbRef}))*12,0))`;
-  sb.addRow([
-    'Payback Period (Terdiskonto)',
-    strFmlCell(
-      `IF(${discPbRef}<0,"Tidak tercapai (> "&${durCellRef}&" thn)",${discPbYrs}&" tahun "&${discPbMths}&" bulan")`,
-      result.discountedPayback.formatted,
-    ),
-    `<= ${duration} tahun`,
-    strFmlCell(
-      `IF(${discPbRef}>=0,"TERCAPAI","MELEBIHI PERIODE")`,
-      result.discountedPayback.achieved ? 'TERCAPAI' : 'MELEBIHI PERIODE',
-    ),
-  ]);
+  sb.addRow(
+    [
+      'Payback Period (Terdiskonto)',
+      strFmlCell(
+        `IF(${discPbRef}<0,"Tidak tercapai (> "&${durCellRef}&" thn)",${discPbYrs}&" tahun "&${discPbMths}&" bulan")`,
+        result.discountedPayback.formatted,
+        { align: 'right', bold: true },
+      ),
+      styledStr(`<= ${duration} tahun`, { align: 'center' }),
+      strFmlCell(
+        `IF(${discPbRef}>=0,"TERCAPAI","MELEBIHI PERIODE")`,
+        result.discountedPayback.achieved ? 'TERCAPAI' : 'MELEBIHI PERIODE',
+        { role: result.discountedPayback.achieved ? 'badgeGood' : 'badgeWarn', align: 'center' },
+      ),
+    ],
+    { rowRole: 'data', zebraIndex: 0, heightPt: 22 },
+  );
 
   const verdictChecks: string[] = [`${ref(npvRow, 3)}="LAYAK"`];
   if (irrRow !== null) verdictChecks.push(`${ref(irrRow, 3)}="LAYAK"`);
   if (piRow !== null) verdictChecks.push(`${ref(piRow, 3)}="LAYAK"`);
 
-  sb.addRow(
+  const verdictRow = sb.addRow(
     [
-      'STATUS KELAYAKAN KESELURUHAN',
+      styledStr('STATUS KELAYAKAN KESELURUHAN', { bold: true }),
       strFmlCell(
         `IF(AND(${verdictChecks.join(',')}),"LAYAK DIJALANKAN","TIDAK LAYAK")`,
         result.overallFeasible ? 'LAYAK DIJALANKAN' : 'TIDAK LAYAK',
+        { role: result.overallFeasible ? 'badgeGood' : 'badgeBad', align: 'center' },
       ),
-      'NPV > 0, IRR > WACC, PI > 1',
-      result.conclusion,
+      styledStr('NPV > 0, IRR > WACC, PI > 1', { align: 'center', bold: true }),
+      styledStr(
+        result.overallFeasible
+          ? 'Seluruh kriteria investasi terpenuhi'
+          : 'Salah satu atau lebih kriteria belum terpenuhi',
+        { align: 'center', bold: true },
+      ),
     ],
-    26,
+    { rowRole: 'total', heightPt: 26 },
   );
-  // Reference totalInvRow cleanly so no unused var warning if linter checks
-  void totalInvRow;
+  sb.applyOuterBoxBorder(secCHeader, 0, verdictRow, 3, theme.accent);
 
-  return sb.finalize([34, 28, 24, 48]);
+  sb.addBlankRow(14);
+
+  // Bagian D: Kesimpulan Analisis Otomatis & Panduan Kertas Kerja
+  sb.addSectionTitle('D. KESIMPULAN ANALISIS & PANDUAN KERTAS KERJA', 4);
+  const conclusionRow = sb.addRow(
+    [
+      styledStr('Kesimpulan Analisis Otomatis', { bold: true }),
+      styledStr(result.conclusion, { wrap: true, align: 'left' }),
+      '',
+      '',
+    ],
+    {
+      rowRole: 'data',
+      zebraIndex: 0,
+      heightPt: estimateWrappedHeight(result.conclusion, 92, 34),
+    },
+  );
+  sb.merge(conclusionRow, 1, conclusionRow, 3);
+  sb.applyOuterBoxBorder(conclusionRow, 0, conclusionRow, 3, theme.accent);
+
+  sb.addBlankRow(8);
+
+  const guideHeader = sb.addRow(
+    ['Sheet / Tab', 'Fokus Kertas Kerja', 'Legenda Warna Model', 'Keterangan Penggunaan'],
+    { rowRole: 'tableHeader' },
+  );
+  const sheetGuides: [string, string, string, string, CellRole][] = [
+    [
+      SHEET_SUMMARY,
+      'Ringkasan Parameter, KPI & Keputusan',
+      'Sel Biru = Input Asumsi',
+      'Dashboard utama indikator kelayakan NPV, IRR, PI, dan Payback',
+      'input',
+    ],
+    [
+      SHEET_REVENUE,
+      'Rincian Sumber Pendapatan & Eskalasi',
+      'Teks Hitam = Rumus Otomatis',
+      'Volume, harga satuan, dan proyeksi kenaikan pendapatan tahunan',
+      'data',
+    ],
+    [
+      SHEET_INVESTMENT,
+      'Belanja Modal (CapEx) & Penyusutan',
+      'Baris Hijau = Arus Kas / Layak',
+      'Jadwal investasi awal/bertahap, nilai sisa, modal kerja, & penyusutan',
+      'badgeGood',
+    ],
+    [
+      SHEET_OPEX,
+      'Biaya Operasional & Revenue Sharing',
+      'Baris Merah = Tidak Layak / Rugi',
+      'Proyeksi biaya operasional tetap/variabel per tahun',
+      'badgeBad',
+    ],
+    [
+      SHEET_CASHFLOW,
+      'Model Arus Kas & Discounted Cash Flow',
+      'Teks Abu Miring = Referensi Sheet',
+      'Integrasi Laba Rugi, Pajak, OCF, Net Cash Flow, dan Present Value',
+      'ref',
+    ],
+    [
+      SHEET_SCENARIO,
+      'Skenario, Matriks Sensitivitas & Risiko',
+      'Garis Ganda = Total Akuntansi',
+      'Uji Pesimis/Moderat/Optimis, matriks NPV 2D, dan mitigasi risiko',
+      'subtotal',
+    ],
+  ];
+  let lastGuideRow = guideHeader;
+  sheetGuides.forEach(([tabName, focus, legend, desc, legendRole], idx) => {
+    lastGuideRow = sb.addRow(
+      [
+        styledStr(tabName, { bold: true }),
+        focus,
+        styledStr(legend, { role: legendRole, align: 'center' }),
+        desc,
+      ],
+      { rowRole: 'data', zebraIndex: idx, heightPt: 21 },
+    );
+  });
+  sb.applyOuterBoxBorder(guideHeader, 0, lastGuideRow, 3, theme.accent);
+
+  return sb.finalize([36, 30, 28, 52], undefined, false);
 }
 
-function buildScenarioAndSensitivitySheet(state: ProjectState): XLSX.WorkSheet {
-  const sb = new SheetBuilder();
+function buildScenarioAndSensitivitySheet(
+  wb: ExcelJS.Workbook,
+  state: ProjectState,
+): ExcelJS.Worksheet {
+  const theme = THEMES.scenario;
+  const sb = new StyledSheetBuilder(wb, SHEET_SCENARIO, theme);
   const scenarios = calculateScenarioComparison(state);
 
   sb.addBanner(
@@ -1834,7 +2863,7 @@ function buildScenarioAndSensitivitySheet(state: ProjectState): XLSX.WorkSheet {
 
   // Bagian A: Perbandingan Skenario
   sb.addSectionTitle('A. Perbandingan Skenario (Pesimis, Moderat/Dasar, Optimis)', 10);
-  sb.addRow(
+  const secAHeader = sb.addRow(
     [
       'Skenario',
       'Perubahan Pendapatan',
@@ -1847,23 +2876,44 @@ function buildScenarioAndSensitivitySheet(state: ProjectState): XLSX.WorkSheet {
       'Payback Sederhana',
       'Status Kelayakan',
     ],
-    22,
+    { rowRole: 'tableHeader', defaultAlignFromCol: 1, heightPt: 30 },
   );
+  sb.setCell(secAHeader, 8, styledStr('Payback Sederhana', { align: 'center' }), { rowRole: 'tableHeader' });
+  sb.setCell(secAHeader, 9, styledStr('Status Kelayakan', { align: 'center' }), { rowRole: 'tableHeader' });
 
-  scenarios.forEach(({ config, result: res }) => {
-    sb.addRow([
-      config.label,
-      pctCell(config.revenueDeltaPct),
-      pctCell(config.opexDeltaPct),
-      numCell(res.totalRevenueNominal, FMT_IDR),
-      numCell(res.totalOpexNominal, FMT_IDR),
-      numCell(res.npv, FMT_IDR),
-      res.irr.value !== null ? pctCell(res.irr.value) : res.irr.message,
-      res.pi !== null ? numCell(res.pi, FMT_IDX) : 'N/A',
-      res.simplePayback.formatted,
-      res.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK',
-    ]);
+  let lastSecARow = secAHeader;
+  scenarios.forEach(({ config, result: res }, idx) => {
+    const rowFill =
+      config.key === 'pessimistic'
+        ? 'FFFFF1F2'
+        : config.key === 'moderate'
+          ? 'FFEFF6FF'
+          : 'FFECFDF5';
+
+    lastSecARow = sb.addRow(
+      [
+        styledStr(config.label, { bold: true, fillArgb: rowFill }),
+        pctCell(config.revenueDeltaPct, { fillArgb: rowFill }),
+        pctCell(config.opexDeltaPct, { fillArgb: rowFill }),
+        numCell(res.totalRevenueNominal, FMT_IDR, { fillArgb: rowFill }),
+        numCell(res.totalOpexNominal, FMT_IDR, { fillArgb: rowFill }),
+        numCell(res.npv, FMT_IDR, { bold: true, fillArgb: rowFill }),
+        res.irr.value !== null
+          ? pctCell(res.irr.value, { fillArgb: rowFill })
+          : styledStr(res.irr.message, { align: 'right', role: 'muted', fillArgb: rowFill }),
+        res.pi !== null
+          ? numCell(res.pi, FMT_IDX, { fillArgb: rowFill })
+          : styledStr('N/A', { align: 'right', role: 'muted', fillArgb: rowFill }),
+        styledStr(res.simplePayback.formatted, { align: 'center', fillArgb: rowFill }),
+        styledStr(res.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK', {
+          role: res.overallFeasible ? 'badgeGood' : 'badgeBad',
+          align: 'center',
+        }),
+      ],
+      { rowRole: 'data', zebraIndex: idx, heightPt: 23 },
+    );
   });
+  sb.applyOuterBoxBorder(secAHeader, 0, lastSecARow, 9, theme.accent);
 
   sb.addBlankRow(14);
 
@@ -1876,65 +2926,164 @@ function buildScenarioAndSensitivitySheet(state: ProjectState): XLSX.WorkSheet {
   opexDeltas.forEach((opexPct) => {
     matrixHeader.push(`OpEx ${opexPct > 0 ? `+${opexPct}%` : `${opexPct}%`}`);
   });
-  sb.addRow(matrixHeader, 22);
+  const secBHeader = sb.addRow(matrixHeader, {
+    rowRole: 'tableHeader',
+    defaultAlignFromCol: 1,
+    heightPt: 26,
+  });
 
-  revDeltas.forEach((revPct) => {
+  let lastMatrixRow = secBHeader;
+  revDeltas.forEach((revPct, rIdx) => {
     const rowCells: CellInput[] = [
-      `Pendapatan ${revPct > 0 ? `+${revPct}%` : `${revPct}%`}`,
+      styledStr(`Pendapatan ${revPct > 0 ? `+${revPct}%` : `${revPct}%`}`, {
+        bold: true,
+        fillArgb: revPct === 0 ? 'FFE0E7FF' : 'FFF1F5F9',
+      }),
     ];
     opexDeltas.forEach((opexPct) => {
       const sens = calculateSensitivityResult(state, revPct, opexPct);
-      rowCells.push(numCell(sens.npv, FMT_IDR));
+      const isBase = revPct === 0 && opexPct === 0;
+      const isPositive = sens.npv > 0;
+      rowCells.push(
+        numCell(sens.npv, FMT_IDR, {
+          bold: isBase,
+          fillArgb: isBase
+            ? isPositive
+              ? 'FFBBF7D0'
+              : 'FFFECACA'
+            : isPositive
+              ? 'FFECFDF5'
+              : 'FFFFF1F2',
+          fontArgb: isPositive ? 'FF15803D' : 'FFB91C1C',
+          borderArgb: isBase ? 'FF0F172A' : 'FFCBD5E1',
+          borderMedium: isBase,
+        }),
+      );
     });
-    sb.addRow(rowCells);
+    lastMatrixRow = sb.addRow(rowCells, { rowRole: 'data', zebraIndex: rIdx, heightPt: 23 });
   });
+  sb.applyOuterBoxBorder(secBHeader, 0, lastMatrixRow, 5, theme.accent);
 
   sb.addBlankRow(14);
 
   // Bagian C: Catatan Asumsi, Target Pasar & Risiko
   sb.addSectionTitle('C. Catatan Asumsi Bisnis, Target Pasar & Profil Risiko', 10);
   const notes = state.notes;
-  const rAssump = sb.addRow([
-    'Asumsi Utama Bisnis',
-    notes?.businessAssumptions.trim() || 'Belum diisi.',
-  ]);
+  const assumpText = notes?.businessAssumptions.trim() || 'Belum diisi.';
+  const marketText = notes?.targetMarket.trim() || 'Belum diisi.';
+
+  const rAssump = sb.addRow(
+    [
+      styledStr('Asumsi Utama Bisnis', { bold: true, fillArgb: 'FFF8FAFC' }),
+      styledStr(assumpText, { wrap: true, align: 'left' }),
+    ],
+    { rowRole: 'data', zebraIndex: 0, heightPt: estimateWrappedHeight(assumpText, 120, 26) },
+  );
   sb.merge(rAssump, 1, rAssump, 9);
 
-  const rMarket = sb.addRow([
-    'Target Pasar & Strategi',
-    notes?.targetMarket.trim() || 'Belum diisi.',
-  ]);
+  const rMarket = sb.addRow(
+    [
+      styledStr('Target Pasar & Strategi', { bold: true, fillArgb: 'FFF8FAFC' }),
+      styledStr(marketText, { wrap: true, align: 'left' }),
+    ],
+    { rowRole: 'data', zebraIndex: 1, heightPt: estimateWrappedHeight(marketText, 120, 26) },
+  );
   sb.merge(rMarket, 1, rMarket, 9);
+  sb.applyOuterBoxBorder(rAssump, 0, rMarket, 9, theme.accent);
 
-  sb.addBlankRow(8);
-  sb.addRow(['No', 'Risiko Bisnis', 'Tingkat Dampak', 'Rencana Mitigasi'], 22);
+  sb.addBlankRow(10);
+
+  const riskHeader = sb.addRow(
+    ['Risiko Bisnis', '', '', '', 'Tingkat Dampak', 'Rencana Mitigasi', '', '', '', ''],
+    { rowRole: 'tableHeader', heightPt: 26 },
+  );
+  sb.merge(riskHeader, 0, riskHeader, 3);
+  sb.setCell(riskHeader, 4, styledStr('Tingkat Dampak', { align: 'center' }), { rowRole: 'tableHeader' });
+  sb.merge(riskHeader, 5, riskHeader, 9);
+
+  let lastRiskRow = riskHeader;
   if (!notes || notes.risks.length === 0) {
-    sb.addRow(['-', 'Belum ada daftar risiko yang dicatat.', '-', '-']);
+    lastRiskRow = sb.addRow(
+      [
+        styledStr('Belum ada daftar risiko yang dicatat.', { role: 'muted' }),
+        '',
+        '',
+        '',
+        styledStr('-', { align: 'center', role: 'muted' }),
+        styledStr('-', { role: 'muted' }),
+        '',
+        '',
+        '',
+        '',
+      ],
+      { rowRole: 'data', zebraIndex: 0 },
+    );
+    sb.merge(lastRiskRow, 0, lastRiskRow, 3);
+    sb.merge(lastRiskRow, 5, lastRiskRow, 9);
   } else {
     notes.risks.forEach((riskItem, idx) => {
-      const rRisk = sb.addRow([
-        idx + 1,
-        riskItem.risk || '-',
-        riskItem.level,
-        riskItem.mitigation || '-',
-      ]);
-      sb.merge(rRisk, 3, rRisk, 9);
+      const riskText = `${idx + 1}. ${riskItem.risk || '-'}`;
+      const mitText = riskItem.mitigation || '-';
+      const levelRole: CellRole =
+        riskItem.level === 'Tinggi'
+          ? 'badgeBad'
+          : riskItem.level === 'Sedang'
+            ? 'badgeWarn'
+            : 'badgeGood';
+
+      const rH = Math.max(
+        estimateWrappedHeight(riskText, 55, 24),
+        estimateWrappedHeight(mitText, 65, 24),
+      );
+      lastRiskRow = sb.addRow(
+        [
+          styledStr(riskText, { wrap: true, bold: true }),
+          '',
+          '',
+          '',
+          styledStr(riskItem.level, { role: levelRole, align: 'center' }),
+          styledStr(mitText, { wrap: true }),
+          '',
+          '',
+          '',
+          '',
+        ],
+        { rowRole: 'data', zebraIndex: idx, heightPt: rH },
+      );
+      sb.merge(lastRiskRow, 0, lastRiskRow, 3);
+      sb.merge(lastRiskRow, 5, lastRiskRow, 9);
     });
   }
+  sb.applyOuterBoxBorder(riskHeader, 0, lastRiskRow, 9, theme.accent);
 
-  return sb.finalize([26, 20, 20, 22, 22, 22, 16, 14, 22, 20]);
+  return sb.finalize([26, 20, 20, 22, 22, 22, 16, 14, 22, 20], undefined, false);
 }
 
 export function buildFeasibilityExcelWorkbook(
   state: ProjectState,
   result: FeasibilityResult,
-): XLSX.WorkBook {
+): ExcelJS.Workbook {
   const duration = Math.max(1, Math.min(30, Math.round(state.general.duration || 1)));
   const baseYear = Math.round(state.general.baseYear || new Date().getFullYear());
 
-  // 1. Build Revenue Sheet (Sheet 2)
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Feasibility Study Calculator';
+  wb.created = new Date();
+  wb.modified = new Date();
+  wb.calcProperties.fullCalcOnLoad = true;
+
+  // Pre-create worksheets in exact reading order 1 -> 2 -> 3 -> 4 -> 5 -> 6
+  wb.addWorksheet(SHEET_SUMMARY);
+  wb.addWorksheet(SHEET_REVENUE);
+  wb.addWorksheet(SHEET_INVESTMENT);
+  wb.addWorksheet(SHEET_OPEX);
+  wb.addWorksheet(SHEET_CASHFLOW);
+  wb.addWorksheet(SHEET_SCENARIO);
+
   const revMeta = buildOperatingScheduleSheet({
+    wb,
     sheetName: SHEET_REVENUE,
+    theme: THEMES.revenue,
     bannerTitle: 'KERTAS KERJA RINCIAN PENDAPATAN PROYEK',
     bannerSubtitle: `Proyek: ${state.general.projectName || 'Tanpa Nama'} · Proyeksi Pendapatan Tahun 1 s.d. Tahun ${duration} (${baseYear + 1}–${baseYear + duration})`,
     sectionATitle: 'A. Daftar Sumber Pendapatan, Harga Satuan & Mode Eskalasi',
@@ -1947,12 +3096,12 @@ export function buildFeasibilityExcelWorkbook(
     baseYear,
   });
 
-  // 2. Build Investment & Depreciation Sheet (Sheet 3)
-  const invMeta = buildInvestmentSheet(state, result);
+  const invMeta = buildInvestmentSheet(wb, state, result);
 
-  // 3. Build OpEx Sheet (Sheet 4)
   const opexMeta = buildOperatingScheduleSheet({
+    wb,
     sheetName: SHEET_OPEX,
+    theme: THEMES.opex,
     bannerTitle: 'KERTAS KERJA RINCIAN BIAYA OPERASIONAL (OPEX)',
     bannerSubtitle: `Proyek: ${state.general.projectName || 'Tanpa Nama'} · Proyeksi Biaya Operasional Tahun 1 s.d. Tahun ${duration} (${baseYear + 1}–${baseYear + duration})`,
     sectionATitle: 'A. Daftar Biaya Operasional, Biaya Satuan & Mode Eskalasi',
@@ -1975,8 +3124,8 @@ export function buildFeasibilityExcelWorkbook(
     },
   });
 
-  // 4. Build Cash Flow Sheet (Sheet 5) referencing Sheets 2, 3, 4
   const cfMeta = buildCashFlowSheet({
+    wb,
     state,
     result,
     revMeta,
@@ -1984,23 +3133,14 @@ export function buildFeasibilityExcelWorkbook(
     invMeta,
   });
 
-  // 5. Build Executive Summary Sheet (Sheet 1) referencing Sheet 5
-  const summarySheet = buildSummarySheet({
+  buildSummarySheet({
+    wb,
     state,
     result,
     cfMeta,
   });
 
-  // 6. Build Scenario, Sensitivity Matrix & Notes Sheet (Sheet 6)
-  const scenarioSheet = buildScenarioAndSensitivitySheet(state);
+  buildScenarioAndSensitivitySheet(wb, state);
 
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, summarySheet, SHEET_SUMMARY);
-  XLSX.utils.book_append_sheet(workbook, revMeta.ws, SHEET_REVENUE);
-  XLSX.utils.book_append_sheet(workbook, invMeta.ws, SHEET_INVESTMENT);
-  XLSX.utils.book_append_sheet(workbook, opexMeta.ws, SHEET_OPEX);
-  XLSX.utils.book_append_sheet(workbook, cfMeta.ws, SHEET_CASHFLOW);
-  XLSX.utils.book_append_sheet(workbook, scenarioSheet, SHEET_SCENARIO);
-
-  return workbook;
+  return wb;
 }

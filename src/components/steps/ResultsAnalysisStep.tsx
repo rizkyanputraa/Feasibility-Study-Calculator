@@ -68,9 +68,13 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   const [opexDeltaPct, setOpexDeltaPct] = useState<number>(0);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 
-  const handleDownloadExcel = () => {
-    exportToExcel(state, result);
-    setExportMessage('Kertas kerja Excel lengkap (6 sheet) berhasil dibuat dan diunduh.');
+  const handleDownloadExcel = async () => {
+    try {
+      await exportToExcel(state, result);
+      setExportMessage('Kertas kerja Excel lengkap (6 sheet) berhasil dibuat dan diunduh.');
+    } catch {
+      setExportMessage('Gagal membuat file Excel. Silakan coba lagi.');
+    }
     window.setTimeout(() => setExportMessage(null), 4000);
   };
 
