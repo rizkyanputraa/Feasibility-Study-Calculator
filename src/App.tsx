@@ -19,6 +19,7 @@ import {
   LayoutDashboard,
   MoreHorizontal,
   Presentation,
+  MessageSquareText,
 } from 'lucide-react';
 import type { ForeignCurrencyCode, ProjectState, SavedProject } from './types/feasibility';
 import {
@@ -58,6 +59,7 @@ import { ExecutiveDashboard } from './components/ExecutiveDashboard';
 import { PrintReport } from './components/PrintReport';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { AiDocumentImportModal } from './components/AiDocumentImportModal';
+import { AiAdvisorDrawer } from './components/AiAdvisorDrawer';
 import { ShareSaveModal } from './components/ShareSaveModal';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { PitchViewModal } from './components/PitchViewModal';
@@ -113,6 +115,7 @@ export default function App() {
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [isProjectsModalOpen, setIsProjectsModalOpen] = useState<boolean>(false);
   const [isAiImportOpen, setIsAiImportOpen] = useState<boolean>(false);
+  const [isAiAdvisorOpen, setIsAiAdvisorOpen] = useState<boolean>(false);
   const [isShareSaveOpen, setIsShareSaveOpen] = useState<boolean>(false);
   const [isPitchViewOpen, setIsPitchViewOpen] = useState<boolean>(false);
   const [sharedBanner, setSharedBanner] = useState<string | null>(null);
@@ -555,6 +558,17 @@ export default function App() {
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
+                aria-label="Tanya AI terkait data studi kelayakan"
+                title="Tanya AI FS"
+                onClick={() => setIsAiAdvisorOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 sm:min-h-[40px] rounded-[11px] sm:rounded-[12px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-[#007AFF] dark:text-[#64D2FF] text-xs sm:text-sm font-semibold hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/30 active:scale-[0.97] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <MessageSquareText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Tanya AI</span>
+              </button>
+
+              <button
+                type="button"
                 aria-label="Impor otomatis dari dokumen dengan AI"
                 title="Impor AI"
                 onClick={() => setIsAiImportOpen(true)}
@@ -927,6 +941,7 @@ export default function App() {
                 onNavigateStep={handleNavigateStep}
                 onOpenChartBuilder={handleOpenChartBuilder}
                 onOpenPitchView={() => setIsPitchViewOpen(true)}
+                onOpenAiAdvisor={() => setIsAiAdvisorOpen(true)}
                 onNotify={showToast}
                 onChangeDisplayCurrency={(displayCurrency) =>
                   setState((prev) => ({
@@ -1039,6 +1054,7 @@ export default function App() {
                 }
                 chartBuilderOpenSignal={chartBuilderSignal}
                 onOpenPitchView={() => setIsPitchViewOpen(true)}
+                onOpenAiAdvisor={() => setIsAiAdvisorOpen(true)}
                 onNotify={showToast}
                 onChangeDisplayCurrency={(displayCurrency) =>
                   setState((prev) => ({
@@ -1167,6 +1183,14 @@ export default function App() {
         state={state}
         result={result}
         onClose={() => setIsPitchViewOpen(false)}
+      />
+
+      {/* AI Financial Analyst Drawer */}
+      <AiAdvisorDrawer
+        isOpen={isAiAdvisorOpen}
+        onClose={() => setIsAiAdvisorOpen(false)}
+        state={state}
+        result={result}
       />
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />

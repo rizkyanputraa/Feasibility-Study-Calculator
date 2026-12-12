@@ -19,6 +19,7 @@ import {
 } from '../utils/advancedAnalysis';
 import { formatDisplayCurrency, formatPercent } from '../utils/formatters';
 import { InfoTooltip } from './InfoTooltip';
+import { MiniSparkline } from './MiniSparkline';
 import { AnimatePresence, motion } from 'motion/react';
 import { AnimatedNumber, CollapsibleContent, IOS_SPRING, SMOOTH_EASE } from './MotionPrimitives';
 
@@ -483,35 +484,35 @@ export const BreakEvenSwitchingSection: React.FC<BreakEvenSwitchingSectionProps>
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.16, ease: SMOOTH_EASE }}
-          className="overflow-x-auto border border-black/[0.06] dark:border-white/[0.1] rounded-2xl"
+          className="overflow-auto max-h-[480px] border border-black/[0.06] dark:border-white/[0.1] rounded-2xl"
         >
           <table className="w-full border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
-                <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold border-r border-slate-200 dark:border-white/[0.1]">
+                <th className="sticky left-0 top-0 z-30 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold border-r border-slate-200 dark:border-white/[0.1]">
                   <div className="w-[74px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug">
                     Periode
                   </div>
                 </th>
-                <th className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
+                <th className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
                   Pendapatan Rencana
                 </th>
-                <th className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
+                <th className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
                   Biaya Ops Tetap
                 </th>
-                <th className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
+                <th className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
                   Penyusutan
                 </th>
-                <th className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
+                <th className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
                   BEP Kas (EBITDA=0)
                 </th>
-                <th className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
+                <th className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
                   BEP EBIT (=0)
                 </th>
-                <th className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
+                <th className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
                   MoS Kas
                 </th>
-                <th className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
+                <th className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap">
                   MoS Laba Usaha
                 </th>
               </tr>
@@ -568,6 +569,74 @@ export const BreakEvenSwitchingSection: React.FC<BreakEvenSwitchingSectionProps>
                 </tr>
               ))}
             </tbody>
+            {report.yearlyRows.length > 1 && (
+              <tfoot>
+                <tr className="bg-[#EFF6FF] dark:bg-[#102033] font-bold text-[#1C1C1E] dark:text-white border-t-2 border-slate-200 dark:border-white/[0.12]">
+                  <td className="sticky left-0 bottom-0 z-30 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-white/[0.12] whitespace-nowrap">
+                    Ringkasan
+                  </td>
+                  <td className="sticky bottom-0 z-20 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap">
+                    <div className="inline-flex items-center gap-2">
+                      <MiniSparkline
+                        values={report.yearlyRows.map((r) => r.projectedRevenue)}
+                        width={54}
+                        height={18}
+                        color="#10B981"
+                      />
+                      <span>
+                        {fmtMoney(
+                          report.yearlyRows.reduce((s, r) => s + r.projectedRevenue, 0),
+                          { compact: true },
+                        )}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="sticky bottom-0 z-20 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap">
+                    {fmtMoney(
+                      report.yearlyRows.reduce((s, r) => s + r.fixedOpex, 0),
+                      { compact: true },
+                    )}
+                  </td>
+                  <td className="sticky bottom-0 z-20 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap">
+                    {fmtMoney(
+                      report.yearlyRows.reduce((s, r) => s + r.depreciation, 0),
+                      { compact: true },
+                    )}
+                  </td>
+                  <td className="sticky bottom-0 z-20 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap text-[#007AFF] dark:text-[#64D2FF]">
+                    {report.avgBepEbitdaRevenue !== null
+                      ? `Avg ${fmtMoney(report.avgBepEbitdaRevenue, { compact: true })}`
+                      : '—'}
+                  </td>
+                  <td className="sticky bottom-0 z-20 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap text-[#AF52DE] dark:text-[#BF5AF2]">
+                    {report.avgBepEbitRevenue !== null
+                      ? `Avg ${fmtMoney(report.avgBepEbitRevenue, { compact: true })}`
+                      : '—'}
+                  </td>
+                  <td className="sticky bottom-0 z-20 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <MiniSparkline
+                        values={report.yearlyRows.map((r) => r.marginOfSafetyEbitdaPct ?? 0)}
+                        width={46}
+                        height={18}
+                        autoTone
+                        showZeroLine
+                      />
+                      <span>
+                        {report.avgMarginOfSafetyEbitdaPct !== null
+                          ? formatPercent(report.avgMarginOfSafetyEbitdaPct, 1)
+                          : '—'}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="sticky bottom-0 z-20 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap">
+                    {report.avgMarginOfSafetyEbitPct !== null
+                      ? formatPercent(report.avgMarginOfSafetyEbitPct, 1)
+                      : '—'}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </motion.div>
       )}

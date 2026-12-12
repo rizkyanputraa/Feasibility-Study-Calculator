@@ -15,6 +15,16 @@ import {
 import { buildFeasibilityExcelWorkbook } from './excelWorkbookBuilder';
 import { buildInfographicPdfDocument } from './infographicPdfBuilder';
 import {
+  buildFallbackNarrativeMarkdown,
+  buildNarrativePdfDocument,
+  generateNarrativeMarkdownWithFallback,
+  saveNarrativePdfFile,
+} from './narrativePdfBuilder';
+import {
+  buildDetailedNarrativePrompt,
+  buildFsAiContext,
+} from './aiProjectContext';
+import {
   drawPdfCorporateLogoBar,
   ensurePdfCorporateLogosLoaded,
 } from './pdfCorporateLogos';
@@ -2200,7 +2210,11 @@ export async function exportToPdf(state: ProjectState, result: FeasibilityResult
   doc.save(filename);
 }
 
-export { buildInfographicPdfDocument };
+export {
+  buildInfographicPdfDocument,
+  buildNarrativePdfDocument,
+  buildFallbackNarrativeMarkdown,
+};
 
 export async function exportInfographicToPdf(
   state: ProjectState,
@@ -2210,4 +2224,28 @@ export async function exportInfographicToPdf(
   const doc = buildInfographicPdfDocument(state, result);
   const filename = `${sanitizeFileSlug(state.general.projectName)}-infografis-kelayakan.pdf`;
   doc.save(filename);
+}
+
+export async function exportNarrativeTextToPdf(
+  state: ProjectState,
+  result: FeasibilityResult,
+  markdownContent: string,
+): Promise<void> {
+  await saveNarrativePdfFile(state, result, markdownContent);
+}
+
+export async function exportNarrativeToPdf(
+  state: ProjectState,
+  result: FeasibilityResult,
+): Promise<{ usedAi: boolean }> {
+  const projectContext = buildFsAiContext(state, result);
+  const promptText = buildDetailedNarrativePrompt(state, result);
+  const { markdown, usedAi } = await generateNarrativeMarkdownWithFallback(
+    state,
+    result,
+    projectContext,
+    promptText,
+  );
+  await saveNarrativePdfFile(state, result, markdown);
+  return { usedAi };
 }

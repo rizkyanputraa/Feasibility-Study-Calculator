@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronDown,
   Download,
   FileSpreadsheet,
@@ -15,6 +16,7 @@ interface ExportReportMenuProps {
   onDownloadExcel: () => Promise<void> | void;
   onDownloadInfographicPdf: () => Promise<void> | void;
   onDownloadPdf: () => Promise<void> | void;
+  onDownloadNarrativePdf?: () => Promise<void> | void;
   onDownloadCsv?: () => void;
   onPrint?: () => void;
   variant?: 'hero' | 'surface';
@@ -24,6 +26,7 @@ export const ExportReportMenu: React.FC<ExportReportMenuProps> = ({
   onDownloadExcel,
   onDownloadInfographicPdf,
   onDownloadPdf,
+  onDownloadNarrativePdf,
   onDownloadCsv,
   onPrint,
   variant = 'hero',
@@ -189,6 +192,27 @@ export const ExportReportMenu: React.FC<ExportReportMenuProps> = ({
               </span>
             </span>
           </button>
+
+          {onDownloadNarrativePdf && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => void runAction('Narasi PDF', onDownloadNarrativePdf)}
+              className="w-full flex items-start gap-2.5 px-3 py-2.5 rounded-[12px] text-left hover:bg-[#F2F2F7] dark:hover:bg-[#2C2C2E] transition-colors cursor-pointer"
+            >
+              <span className="w-8 h-8 rounded-[10px] bg-[#5856D6]/15 dark:bg-[#5E5CE6]/25 text-[#4338CA] dark:text-[#A5B4FC] flex items-center justify-center shrink-0 mt-0.5">
+                <BookOpen className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs sm:text-sm font-semibold">
+                  Laporan Narasi PDF (.pdf)
+                </span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
+                  Ringkasan naratif 7 bagian siap cetak
+                </span>
+              </span>
+            </button>
+          )}
 
           {(onDownloadCsv || onPrint) && (
             <div className="my-1 border-t border-black/[0.06] dark:border-white/[0.08]" />

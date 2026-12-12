@@ -22,6 +22,7 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  MessageSquareText,
   Pencil,
   Presentation,
   TrendingUp,
@@ -34,7 +35,12 @@ import {
   SUPPORTED_CURRENCIES,
   normalizeCurrencyCode,
 } from '../utils/currencies';
-import { exportInfographicToPdf, exportToExcel, exportToPdf } from '../utils/exportUtils';
+import {
+  exportInfographicToPdf,
+  exportNarrativeToPdf,
+  exportToExcel,
+  exportToPdf,
+} from '../utils/exportUtils';
 import { ExportReportMenu } from '../components/ExportReportMenu';
 import {
   formatDisplayCurrency,
@@ -52,6 +58,7 @@ interface ExecutiveDashboardProps {
   onNavigateStep: (step: number, sectionId?: string) => void;
   onOpenChartBuilder: () => void;
   onOpenPitchView?: () => void;
+  onOpenAiAdvisor?: () => void;
   onChangeDisplayCurrency?: (currency: CurrencyCode) => void;
   onNotify?: (text: string, tone?: 'success' | 'info') => void;
 }
@@ -75,6 +82,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   onNavigateStep,
   onOpenChartBuilder,
   onOpenPitchView,
+  onOpenAiAdvisor,
   onChangeDisplayCurrency,
   onNotify,
 }) => {
@@ -198,6 +206,22 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
     window.setTimeout(() => setExportNotice(null), 3500);
   };
 
+  const handleDownloadNarrativePdf = async () => {
+    try {
+      const { usedAi } = await exportNarrativeToPdf(state, result);
+      const msg = usedAi
+        ? 'Laporan Narasi PDF (AI 7 bagian) berhasil diunduh.'
+        : 'Laporan Narasi PDF (7 bagian) berhasil dibuat dan diunduh.';
+      setExportNotice(msg);
+      onNotify?.(msg, 'success');
+    } catch {
+      const msg = 'Gagal membuat Laporan Narasi PDF. Silakan coba lagi.';
+      setExportNotice(msg);
+      onNotify?.(msg, 'info');
+    }
+    window.setTimeout(() => setExportNotice(null), 4000);
+  };
+
   const customChartsCount = state.customCharts?.length ?? 0;
 
   return (
@@ -286,6 +310,16 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                   ))}
                 </select>
               )}
+              {onOpenAiAdvisor && (
+                <button
+                  type="button"
+                  onClick={onOpenAiAdvisor}
+                  className="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white text-[#0F172A] text-xs sm:text-sm font-semibold hover:bg-white/90 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                >
+                  <MessageSquareText className="w-4 h-4 text-[#007AFF]" aria-hidden="true" />
+                  <span>Tanya AI</span>
+                </button>
+              )}
               {onOpenPitchView && (
                 <button
                   type="button"
@@ -300,6 +334,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 onDownloadExcel={handleDownloadExcel}
                 onDownloadInfographicPdf={handleDownloadInfographicPdf}
                 onDownloadPdf={handleDownloadPdf}
+                onDownloadNarrativePdf={handleDownloadNarrativePdf}
                 variant="hero"
               />
               <button

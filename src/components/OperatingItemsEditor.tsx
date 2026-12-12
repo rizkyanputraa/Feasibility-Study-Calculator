@@ -37,6 +37,7 @@ import { CurrencyInput } from './CurrencyInput';
 import { IOSSwitch } from './IOSSwitch';
 import { StepVisualBanner, type BannerTheme } from './StepVisualBanner';
 import { AutoScrollText } from './AutoScrollText';
+import { MiniSparkline } from './MiniSparkline';
 import { AnimatePresence, motion } from 'motion/react';
 import { CollapsibleContent, SMOOTH_EASE } from './MotionPrimitives';
 
@@ -279,17 +280,20 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
             <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
               Daftar {itemNoun} ({items.length})
             </span>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+              {items.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowGlobalEscalation((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:underline cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Samakan Kenaikan Semua Item</span>
+                </button>
+              )}
+
               {items.length > 1 && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => setShowGlobalEscalation((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:underline cursor-pointer"
-                  >
-                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Samakan Kenaikan Semua Item</span>
-                  </button>
                   <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
                     ·
                   </span>
@@ -432,6 +436,19 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                   </button>
 
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                    {duration >= 2 && (
+                      <div
+                        className="hidden md:flex items-center px-2 py-1 rounded-[10px] bg-[#F5F5F7] dark:bg-[#2C2C2E]"
+                        title={`Tren ${duration} tahun`}
+                      >
+                        <MiniSparkline
+                          values={effectiveSeries}
+                          width={72}
+                          height={22}
+                          color={theme === 'emerald' ? '#10B981' : theme === 'violet' ? '#8B5CF6' : '#007AFF'}
+                        />
+                      </div>
+                    )}
                     <div className="text-right">
                       <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
                         Total {duration} Thn
@@ -542,10 +559,10 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                         type="button"
                         onClick={() => handleQuickFillFromYear1(item.id)}
                         title="Salin nilai Tahun 1 ke seluruh tahun berikutnya"
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-[12px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/30 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-[12px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/30 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <CopyCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Samakan Nilai dari Tahun 1</span>
+                        <span>Samakan dari Thn 1</span>
                       </button>
                     </div>
 
@@ -1021,53 +1038,63 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
 
           {/* Total Summary Footer Row */}
           <div className="ios-surface p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div>
-                <span className="text-sm font-semibold text-[#1C1C1E] dark:text-white">
-                  Total {itemNoun} Efektif per Tahun
-                </span>
-                {additionalYearlyCosts && additionalCostLabel && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Termasuk {additionalCostLabel}:{' '}
-                    <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
-                      {formatRupiah(additionalTotal)}
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <span className="text-sm font-semibold text-[#1C1C1E] dark:text-white">
+                      Total {itemNoun} Efektif per Tahun
                     </span>
-                  </p>
-                )}
+                    {additionalYearlyCosts && additionalCostLabel && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Termasuk {additionalCostLabel}:{' '}
+                        <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
+                          {formatRupiah(additionalTotal)}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {duration >= 2 && (
+                      <MiniSparkline
+                        values={yearlyTotals}
+                        width={76}
+                        height={22}
+                        color="#15803D"
+                      />
+                    )}
+                    <span className="text-sm font-bold font-kpi text-[#15803D] dark:text-[#30D158]">
+                      Total {duration} Tahun: {formatRupiah(grandTotal)}
+                    </span>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
+                        {yearlyTotals.map((_, idx) => (
+                          <th
+                            key={idx}
+                            className="py-1.5 px-2 text-right font-medium whitespace-nowrap"
+                          >
+                            Thn {idx + 1}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        {yearlyTotals.map((tot, idx) => (
+                          <td
+                            key={idx}
+                            className="py-2 px-2 text-right tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
+                          >
+                            {formatRupiah(tot)}
+                          </td>
+                        ))}
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <span className="text-sm font-bold font-kpi text-[#15803D] dark:text-[#30D158]">
-                Total {duration} Tahun: {formatRupiah(grandTotal)}
-              </span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
-                    {yearlyTotals.map((_, idx) => (
-                      <th
-                        key={idx}
-                        className="py-1.5 px-2 text-right font-medium whitespace-nowrap"
-                      >
-                        Thn {idx + 1}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    {yearlyTotals.map((tot, idx) => (
-                      <td
-                        key={idx}
-                        className="py-2 px-2 text-right tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
-                      >
-                        {formatRupiah(tot)}
-                      </td>
-                    ))}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
         </div>
       )}
     </div>

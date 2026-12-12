@@ -2064,7 +2064,49 @@ test('computeTornadoAnalysis and computeSensitivityMatrix2D produce valid sorted
   assert.ok(Math.abs(matrixRevWacc.cells[2][2].npv - baseResult.npv) < 1e-3);
 });
 
+import {
+  buildFallbackNarrativeMarkdown,
+  buildNarrativePdfDocument,
+} from './narrativePdfBuilder';
 
+test('buildFallbackNarrativeMarkdown and buildNarrativePdfDocument produce valid multi-page narrative PDFs', () => {
+  const sample = createSampleProjectState();
+  const sampleResult = calculateFeasibility(sample);
 
+  const fallbackMd = buildFallbackNarrativeMarkdown(sample, sampleResult);
+  assert.ok(fallbackMd.includes('## 1. Pendahuluan'));
+  assert.ok(fallbackMd.includes('## 4. Evaluasi Kelayakan Finansial'));
+  assert.ok(fallbackMd.includes('## 7. Risiko Utama'));
 
+  const markdownWithTable = [
+    fallbackMd,
+    '',
+    '### Ringkasan Skenario',
+    '| Skenario | NPV | Status |',
+    '| --- | --- | --- |',
+    '| Moderat | Rp 1,2 M | Layak |',
+    '| Pesimis | Rp 400 Jt | Layak |',
+  ].join('\n');
+
+  const doc = buildNarrativePdfDocument(sample, sampleResult, markdownWithTable);
+  const bytes = new Uint8Array(doc.output('arraybuffer'));
+  const header = new TextDecoder().decode(bytes.slice(0, 8));
+  assert.ok(header.startsWith('%PDF-1.'), 'Expected valid PDF header');
+  assert.ok(doc.getNumberOfPages() >= 2, 'Detailed 7-section narrative should span >= 2 pages');
+
+  // Foreign currency display (USD) + empty loss case
+  const usdEmpty: ProjectState = {
+    ...sample,
+    general: {
+      ...sample.general,
+      displayCurrency: 'USD',
+    },
+    revenues: [],
+  };
+  const usdRes = calculateFeasibility(usdEmpty);
+  const usdMd = buildFallbackNarrativeMarkdown(usdEmpty, usdRes);
+  const usdDoc = buildNarrativePdfDocument(usdEmpty, usdRes, usdMd);
+  const usdBytes = new Uint8Array(usdDoc.output('arraybuffer'));
+  assert.ok(new TextDecoder().decode(usdBytes.slice(0, 8)).startsWith('%PDF-1.'));
+});
 

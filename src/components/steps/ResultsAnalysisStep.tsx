@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   Pencil,
   Presentation,
+  MessageSquareText,
 } from 'lucide-react';
 import type {
   CurrencyCode,
@@ -40,6 +41,7 @@ import {
 import { calculateSensitivityResult } from '../../utils/feasibilityEngine';
 import {
   exportInfographicToPdf,
+  exportNarrativeToPdf,
   exportToCsv,
   exportToExcel,
   exportToPdf,
@@ -54,6 +56,7 @@ import { BreakEvenSwitchingSection } from '../BreakEvenSwitchingSection';
 import { TornadoAndMatrixSection } from '../TornadoAndMatrixSection';
 import { AnimatePresence, motion } from 'motion/react';
 import { AutoScrollText } from '../AutoScrollText';
+import { MiniSparkline } from '../MiniSparkline';
 import { AnimatedNumber, RevealSection, SMOOTH_EASE } from '../MotionPrimitives';
 
 const RISK_LEVEL_BADGE: Record<RiskLevel, string> = {
@@ -70,6 +73,7 @@ interface ResultsAnalysisStepProps {
   onChangeCustomCharts: (charts: CustomChartConfig[]) => void;
   chartBuilderOpenSignal?: number;
   onOpenPitchView?: () => void;
+  onOpenAiAdvisor?: () => void;
   onChangeDisplayCurrency?: (currency: CurrencyCode) => void;
   onNotify?: (text: string, tone?: 'success' | 'info') => void;
 }
@@ -82,12 +86,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   onChangeCustomCharts,
   chartBuilderOpenSignal = 0,
   onOpenPitchView,
+  onOpenAiAdvisor,
   onChangeDisplayCurrency,
   onNotify,
 }) => {
   const [revenueDeltaPct, setRevenueDeltaPct] = useState<number>(0);
   const [opexDeltaPct, setOpexDeltaPct] = useState<number>(0);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const [cashFlowRowMode, setCashFlowRowMode] = useState<'all' | 'summary'>('all');
+  const [cashFlowChunkIndex, setCashFlowChunkIndex] = useState<number>(-1);
   const displayCurrency: CurrencyCode = normalizeCurrencyCode(state.general.displayCurrency);
   const fmtMoney = (
     amountInIdr: number,
@@ -130,6 +137,22 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       onNotify?.(msg, 'success');
     } catch {
       const msg = 'Gagal membuat Infografis PDF. Silakan coba lagi.';
+      setExportMessage(msg);
+      onNotify?.(msg, 'info');
+    }
+    window.setTimeout(() => setExportMessage(null), 4000);
+  };
+
+  const handleDownloadNarrativePdf = async () => {
+    try {
+      const { usedAi } = await exportNarrativeToPdf(state, result);
+      const msg = usedAi
+        ? 'Laporan Narasi PDF (AI 7 bagian) berhasil dibuat dan diunduh.'
+        : 'Laporan Narasi PDF (7 bagian) berhasil dibuat dan diunduh.';
+      setExportMessage(msg);
+      onNotify?.(msg, 'success');
+    } catch {
+      const msg = 'Gagal membuat Laporan Narasi PDF. Silakan coba lagi.';
       setExportMessage(msg);
       onNotify?.(msg, 'info');
     }
@@ -207,6 +230,31 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
 
   const revenueItemNames = state.revenues.map((r) => r.name || 'Sumber Pendapatan');
   const opexItemNames = state.opex.map((o) => o.name || 'Biaya Operasional');
+
+  const cashFlowChunkSize = 6;
+  const cashFlowChunks = useMemo(() => {
+    if (result.cashFlows.length <= 8) return [];
+    return Array.from(
+      { length: Math.ceil(result.cashFlows.length / cashFlowChunkSize) },
+      (_, chunkIdx) => {
+        const start = chunkIdx * cashFlowChunkSize;
+        const end = Math.min(result.cashFlows.length, start + cashFlowChunkSize);
+        const firstYear = result.cashFlows[start]?.yearIndex ?? start;
+        const lastYear = result.cashFlows[end - 1]?.yearIndex ?? end - 1;
+        return {
+          index: chunkIdx,
+          label: `Thn ${firstYear}–${lastYear}`,
+          items: result.cashFlows.slice(start, end),
+        };
+      },
+    );
+  }, [result.cashFlows]);
+
+  const visibleCashFlows =
+    cashFlowChunkIndex >= 0 && cashFlowChunks[cashFlowChunkIndex]
+      ? cashFlowChunks[cashFlowChunkIndex].items
+      : result.cashFlows;
+  const showDetailCashFlowRows = cashFlowRowMode === 'all';
 
   const pillarCards: Array<{
     step: number;
@@ -340,6 +388,16 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     ))}
                   </select>
                 )}
+                {onOpenAiAdvisor && (
+                  <button
+                    type="button"
+                    onClick={onOpenAiAdvisor}
+                    className="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-white text-[#0F172A] text-xs sm:text-sm font-semibold hover:bg-white/90 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                  >
+                    <MessageSquareText className="w-4 h-4 text-[#007AFF]" aria-hidden="true" />
+                    <span>Tanya AI</span>
+                  </button>
+                )}
                 {onOpenPitchView && (
                   <button
                     type="button"
@@ -355,6 +413,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     onDownloadExcel={handleDownloadExcel}
                     onDownloadInfographicPdf={handleDownloadInfographicPdf}
                     onDownloadPdf={handleDownloadPdf}
+                    onDownloadNarrativePdf={handleDownloadNarrativePdf}
                     onDownloadCsv={() => {
                       exportToCsv(state, result);
                       onNotify?.('File CSV arus kas berhasil diunduh.', 'success');
@@ -929,30 +988,92 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       {/* Tabel Proyeksi Arus Kas Lengkap */}
       <RevealSection>
       <div id="section-cashflow-table" className="scroll-mt-24 ios-surface p-5 sm:p-6 transition-colors">
-        <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="mb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="text-base sm:text-lg font-semibold text-[#1C1C1E] dark:text-white">
               Tabel Proyeksi Arus Kas per Tahun
             </h3>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-              Rincian lengkap pendapatan per sumber, biaya per item, EBITDA, pajak, investasi, arus kas bersih, dan nilai sekarang (PV). Geser ke samping pada layar kecil.
+              Dilengkapi grafik ringkas per baris, kolom total akhir menempel di kanan, serta filter ringkasan untuk pembacaan cepat.
             </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Row Density Toggle */}
+            <div className="inline-flex items-center gap-1 p-1 rounded-[10px] bg-[#F2F2F7] dark:bg-[#2C2C2E]">
+              <button
+                type="button"
+                onClick={() => setCashFlowRowMode('all')}
+                className={`px-2.5 py-1 rounded-[7px] text-xs font-semibold transition-colors cursor-pointer ${
+                  cashFlowRowMode === 'all'
+                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                }`}
+              >
+                Semua Baris
+              </button>
+              <button
+                type="button"
+                onClick={() => setCashFlowRowMode('summary')}
+                className={`px-2.5 py-1 rounded-[7px] text-xs font-semibold transition-colors cursor-pointer ${
+                  cashFlowRowMode === 'summary'
+                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                }`}
+              >
+                Ringkasan Kunci
+              </button>
+            </div>
+
+            {/* Year Range Filter for Long Projects */}
+            {cashFlowChunks.length > 0 && (
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[10px] bg-[#F2F2F7] dark:bg-[#2C2C2E]">
+                <button
+                  type="button"
+                  onClick={() => setCashFlowChunkIndex(-1)}
+                  className={`px-2.5 py-1 rounded-[7px] text-xs font-semibold transition-colors cursor-pointer ${
+                    cashFlowChunkIndex === -1
+                      ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                  }`}
+                >
+                  Semua
+                </button>
+                {cashFlowChunks.map((ch) => (
+                  <button
+                    key={ch.index}
+                    type="button"
+                    onClick={() => setCashFlowChunkIndex(ch.index)}
+                    className={`px-2.5 py-1 rounded-[7px] text-xs font-semibold transition-colors cursor-pointer ${
+                      cashFlowChunkIndex === ch.index
+                        ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                    }`}
+                  >
+                    {ch.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-black/[0.06] dark:border-white/[0.1] rounded-2xl">
+        <div className="overflow-auto max-h-[620px] border border-black/[0.06] dark:border-white/[0.1] rounded-2xl">
           <table className="w-full border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
-                <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold border-r border-slate-200 dark:border-white/[0.1]">
+                <th className="sticky left-0 top-0 z-30 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold border-r border-slate-200 dark:border-white/[0.1]">
                   <div className="w-[112px] sm:w-auto sm:min-w-[210px] whitespace-normal sm:whitespace-nowrap leading-snug">
                     Komponen Proyeksi
                   </div>
                 </th>
-                {result.cashFlows.map((cf) => (
+                <th className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 text-center font-semibold min-w-[82px] border-r border-slate-200/70 dark:border-white/[0.08]">
+                  Grafik
+                </th>
+                {visibleCashFlows.map((cf) => (
                   <th
                     key={cf.yearIndex}
-                    className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap min-w-[108px] sm:min-w-[135px]"
+                    className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap min-w-[108px] sm:min-w-[135px]"
                   >
                     <div>Thn {cf.yearIndex}</div>
                     <div className="text-xs font-normal text-slate-400 dark:text-slate-500">
@@ -960,33 +1081,55 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     </div>
                   </th>
                 ))}
+                <th className="sticky top-0 z-20 md:right-0 md:z-30 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap min-w-[115px] sm:min-w-[145px] border-l border-slate-200 dark:border-white/[0.12]">
+                  Total / Akhir
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-              {revenueItemNames.map((name, idx) => (
-                <tr key={`rev-row-${idx}`} className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
-                    <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
-                      Pendapatan: {name}
-                    </div>
-                  </td>
-                  {result.cashFlows.map((cf) => (
-                    <td
-                      key={cf.yearIndex}
-                      className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
-                    >
-                      {fmtMoney(cf.revenuesBySource[idx]?.amount ?? 0)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {showDetailCashFlowRows &&
+                revenueItemNames.map((name, idx) => {
+                  const series = result.cashFlows.map((cf) => cf.revenuesBySource[idx]?.amount ?? 0);
+                  const rowTotal = series.reduce((sum, v) => sum + v, 0);
+                  return (
+                    <tr key={`rev-row-${idx}`} className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                      <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                        <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                          Pendapatan: {name}
+                        </div>
+                      </td>
+                      <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                        <MiniSparkline values={series} width={68} height={20} color="#10B981" />
+                      </td>
+                      {visibleCashFlows.map((cf) => (
+                        <td
+                          key={cf.yearIndex}
+                          className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                        >
+                          {fmtMoney(cf.revenuesBySource[idx]?.amount ?? 0)}
+                        </td>
+                      ))}
+                      <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                        {fmtMoney(rowTotal, { compact: true })}
+                      </td>
+                    </tr>
+                  );
+                })}
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
                 <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-2.5 sm:px-3 text-slate-900 dark:text-white border-r border-slate-200 dark:border-white/[0.1]">
                   <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                     Total Pendapatan
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2 px-2.5 text-center border-r border-slate-200/70 dark:border-white/[0.08]">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.totalRevenue)}
+                    width={68}
+                    height={20}
+                    color="#059669"
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
@@ -994,33 +1137,55 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.totalRevenue)}
                   </td>
                 ))}
+                <td className="md:sticky md:right-0 md:z-10 bg-[#EFF6FF] dark:bg-[#102033] py-2 px-2.5 sm:px-3 text-right font-bold tabular-nums text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                  {fmtMoney(result.totalRevenueNominal, { compact: true })}
+                </td>
               </tr>
 
-              {opexItemNames.map((name, idx) => (
-                <tr key={`opex-row-${idx}`} className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
-                    <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
-                      Biaya: {name}
-                    </div>
-                  </td>
-                  {result.cashFlows.map((cf) => (
-                    <td
-                      key={cf.yearIndex}
-                      className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
-                    >
-                      {fmtMoney(cf.opexByItem[idx]?.amount ?? 0)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-              {state.general.enableRevenueSharing && (
+              {showDetailCashFlowRows &&
+                opexItemNames.map((name, idx) => {
+                  const series = result.cashFlows.map((cf) => cf.opexByItem[idx]?.amount ?? 0);
+                  const rowTotal = series.reduce((sum, v) => sum + v, 0);
+                  return (
+                    <tr key={`opex-row-${idx}`} className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                      <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                        <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                          Biaya: {name}
+                        </div>
+                      </td>
+                      <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                        <MiniSparkline values={series} width={68} height={20} color="#8B5CF6" />
+                      </td>
+                      {visibleCashFlows.map((cf) => (
+                        <td
+                          key={cf.yearIndex}
+                          className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                        >
+                          {fmtMoney(cf.opexByItem[idx]?.amount ?? 0)}
+                        </td>
+                      ))}
+                      <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                        {fmtMoney(rowTotal, { compact: true })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              {showDetailCashFlowRows && state.general.enableRevenueSharing && (
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
                   <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-[#7E22CE] dark:text-[#D8B4FE] border-r border-slate-100 dark:border-white/[0.08]">
                     <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       Biaya: Revenue Sharing ({formatPercent(state.general.revenueSharingRate ?? 0, 1)} Pend. Kotor)
                     </div>
                   </td>
-                  {result.cashFlows.map((cf) => (
+                  <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={result.cashFlows.map((cf) => cf.revenueSharing)}
+                      width={68}
+                      height={20}
+                      color="#AF52DE"
+                    />
+                  </td>
+                  {visibleCashFlows.map((cf) => (
                     <td
                       key={cf.yearIndex}
                       className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-[#7E22CE] dark:text-[#D8B4FE] whitespace-nowrap"
@@ -1028,6 +1193,12 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                       {fmtMoney(cf.revenueSharing)}
                     </td>
                   ))}
+                  <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-semibold tabular-nums text-[#7E22CE] dark:text-[#D8B4FE] whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                    {fmtMoney(
+                      result.cashFlows.reduce((sum, cf) => sum + cf.revenueSharing, 0),
+                      { compact: true },
+                    )}
+                  </td>
                 </tr>
               )}
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
@@ -1036,7 +1207,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     Total Biaya Operasional
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2 px-2.5 text-center border-r border-slate-200/70 dark:border-white/[0.08]">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.totalOpex)}
+                    width={68}
+                    height={20}
+                    color="#7C3AED"
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
@@ -1044,6 +1223,9 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.totalOpex)}
                   </td>
                 ))}
+                <td className="md:sticky md:right-0 md:z-10 bg-[#EFF6FF] dark:bg-[#102033] py-2 px-2.5 sm:px-3 text-right font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                  {fmtMoney(result.totalOpexNominal, { compact: true })}
+                </td>
               </tr>
 
               <tr className="font-semibold hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
@@ -1056,7 +1238,16 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     />
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.ebitda)}
+                    width={68}
+                    height={20}
+                    autoTone
+                    showZeroLine
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
@@ -1064,43 +1255,82 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.ebitda)}
                   </td>
                 ))}
+                <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                  {fmtMoney(
+                    result.cashFlows.reduce((sum, cf) => sum + cf.ebitda, 0),
+                    { compact: true },
+                  )}
+                </td>
               </tr>
 
-              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
-                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
-                    Penyusutan (Garis Lurus)
-                  </div>
-                </td>
-                {result.cashFlows.map((cf) => (
-                  <td
-                    key={cf.yearIndex}
-                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
-                  >
-                    {fmtMoney(cf.depreciation)}
-                  </td>
-                ))}
-              </tr>
+              {showDetailCashFlowRows && (
+                <>
+                  <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                    <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                      <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                        Penyusutan (Garis Lurus)
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                      <MiniSparkline
+                        values={result.cashFlows.map((cf) => cf.depreciation)}
+                        width={68}
+                        height={20}
+                        color="#64748B"
+                      />
+                    </td>
+                    {visibleCashFlows.map((cf) => (
+                      <td
+                        key={cf.yearIndex}
+                        className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                      >
+                        {fmtMoney(cf.depreciation)}
+                      </td>
+                    ))}
+                    <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-semibold tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                      {fmtMoney(
+                        result.cashFlows.reduce((sum, cf) => sum + cf.depreciation, 0),
+                        { compact: true },
+                      )}
+                    </td>
+                  </tr>
 
-              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-200 border-r border-slate-100 dark:border-white/[0.08]">
-                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
-                    Laba Kena Pajak
-                  </div>
-                </td>
-                {result.cashFlows.map((cf) => (
-                  <td
-                    key={cf.yearIndex}
-                    className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
-                      cf.taxableIncome < 0
-                        ? 'text-[#C81E1E] dark:text-[#FF6961]'
-                        : 'text-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    {fmtMoney(cf.taxableIncome)}
-                  </td>
-                ))}
-              </tr>
+                  <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                    <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-200 border-r border-slate-100 dark:border-white/[0.08]">
+                      <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                        Laba Kena Pajak
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                      <MiniSparkline
+                        values={result.cashFlows.map((cf) => cf.taxableIncome)}
+                        width={68}
+                        height={20}
+                        autoTone
+                        showZeroLine
+                      />
+                    </td>
+                    {visibleCashFlows.map((cf) => (
+                      <td
+                        key={cf.yearIndex}
+                        className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
+                          cf.taxableIncome < 0
+                            ? 'text-[#C81E1E] dark:text-[#FF6961]'
+                            : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {fmtMoney(cf.taxableIncome)}
+                      </td>
+                    ))}
+                    <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                      {fmtMoney(
+                        result.cashFlows.reduce((sum, cf) => sum + cf.taxableIncome, 0),
+                        { compact: true },
+                      )}
+                    </td>
+                  </tr>
+                </>
+              )}
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
                 <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
@@ -1108,7 +1338,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     Pajak Penghasilan ({state.general.taxRate}%)
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.tax)}
+                    width={68}
+                    height={20}
+                    color="#F59E0B"
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
@@ -1116,6 +1354,12 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.tax)}
                   </td>
                 ))}
+                <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-semibold tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                  {fmtMoney(
+                    result.cashFlows.reduce((sum, cf) => sum + cf.tax, 0),
+                    { compact: true },
+                  )}
+                </td>
               </tr>
 
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
@@ -1124,7 +1368,16 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     Laba Bersih
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2 px-2.5 text-center border-r border-slate-200/70 dark:border-white/[0.08]">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.netIncome)}
+                    width={68}
+                    height={20}
+                    autoTone
+                    showZeroLine
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -1136,6 +1389,12 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.netIncome)}
                   </td>
                 ))}
+                <td className="md:sticky md:right-0 md:z-10 bg-[#EFF6FF] dark:bg-[#102033] py-2 px-2.5 sm:px-3 text-right font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                  {fmtMoney(
+                    result.cashFlows.reduce((sum, cf) => sum + cf.netIncome, 0),
+                    { compact: true },
+                  )}
+                </td>
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
@@ -1144,7 +1403,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     Investasi & Modal Kerja (Keluar)
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.investmentOutflow)}
+                    width={68}
+                    height={20}
+                    color="#EF4444"
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-[#C81E1E] dark:text-[#FF6961] whitespace-nowrap"
@@ -1152,6 +1419,11 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {cf.investmentOutflow > 0 ? `-${fmtMoney(cf.investmentOutflow)}` : fmtMoney(0)}
                   </td>
                 ))}
+                <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-semibold tabular-nums text-[#C81E1E] dark:text-[#FF6961] whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                  {result.totalInvestmentNominal > 0
+                    ? `-${fmtMoney(result.totalInvestmentNominal, { compact: true })}`
+                    : fmtMoney(0)}
+                </td>
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
@@ -1160,7 +1432,17 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     Nilai Sisa & Pengembalian Modal Kerja
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                  <MiniSparkline
+                    values={result.cashFlows.map(
+                      (cf) => cf.salvageInflow + cf.workingCapitalReturnInflow,
+                    )}
+                    width={68}
+                    height={20}
+                    color="#10B981"
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-[#15803D] dark:text-[#30D158] whitespace-nowrap"
@@ -1168,6 +1450,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.salvageInflow + cf.workingCapitalReturnInflow)}
                   </td>
                 ))}
+                <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-semibold tabular-nums text-[#15803D] dark:text-[#30D158] whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                  {fmtMoney(
+                    result.cashFlows.reduce(
+                      (sum, cf) => sum + cf.salvageInflow + cf.workingCapitalReturnInflow,
+                      0,
+                    ),
+                    { compact: true },
+                  )}
+                </td>
               </tr>
 
               <tr className="bg-[#EFFAF3] dark:bg-[#11281B] font-bold">
@@ -1176,7 +1467,16 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     Arus Kas Bersih (Net Cash Flow)
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2.5 px-2.5 text-center border-r border-[#34C759]/15 dark:border-[#30D158]/20">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.netCashFlow)}
+                    width={68}
+                    height={22}
+                    autoTone
+                    showZeroLine
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -1188,6 +1488,18 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.netCashFlow)}
                   </td>
                 ))}
+                <td
+                  className={`md:sticky md:right-0 md:z-10 bg-[#DCFCE7] dark:bg-[#163826] py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap border-l border-[#34C759]/25 dark:border-[#30D158]/30 ${
+                    result.cashFlows.reduce((sum, cf) => sum + cf.netCashFlow, 0) >= 0
+                      ? 'text-[#15803D] dark:text-[#30D158]'
+                      : 'text-[#C81E1E] dark:text-[#FF6961]'
+                  }`}
+                >
+                  {fmtMoney(
+                    result.cashFlows.reduce((sum, cf) => sum + cf.netCashFlow, 0),
+                    { compact: true },
+                  )}
+                </td>
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50 font-medium">
@@ -1196,7 +1508,16 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     Arus Kas Kumulatif
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.cumulativeCashFlow)}
+                    width={68}
+                    height={20}
+                    autoTone
+                    showZeroLine
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -1208,43 +1529,88 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.cumulativeCashFlow)}
                   </td>
                 ))}
+                <td
+                  className={`md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1] ${
+                    (result.cashFlows[result.cashFlows.length - 1]?.cumulativeCashFlow ?? 0) >= 0
+                      ? 'text-[#15803D] dark:text-[#30D158]'
+                      : 'text-[#C81E1E] dark:text-[#FF6961]'
+                  }`}
+                >
+                  {fmtMoney(
+                    result.cashFlows[result.cashFlows.length - 1]?.cumulativeCashFlow ?? 0,
+                    { compact: true },
+                  )}
+                </td>
               </tr>
 
-              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-400 border-r border-slate-100 dark:border-white/[0.08]">
-                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
-                    Faktor Diskonto (r = {formatPercent(state.general.discountRate, 1)})
-                  </div>
-                </td>
-                {result.cashFlows.map((cf) => (
-                  <td
-                    key={cf.yearIndex}
-                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap"
-                  >
-                    {cf.discountFactor.toFixed(4)}
-                  </td>
-                ))}
-              </tr>
+              {showDetailCashFlowRows && (
+                <>
+                  <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                    <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-400 border-r border-slate-100 dark:border-white/[0.08]">
+                      <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                        Faktor Diskonto (r = {formatPercent(state.general.discountRate, 1)})
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                      <MiniSparkline
+                        values={result.cashFlows.map((cf) => cf.discountFactor)}
+                        width={68}
+                        height={20}
+                        color="#94A3B8"
+                      />
+                    </td>
+                    {visibleCashFlows.map((cf) => (
+                      <td
+                        key={cf.yearIndex}
+                        className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap"
+                      >
+                        {cf.discountFactor.toFixed(4)}
+                      </td>
+                    ))}
+                    <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-400 whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                      —
+                    </td>
+                  </tr>
 
-              <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
-                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
-                    PV Arus Kas
-                  </div>
-                </td>
-                {result.cashFlows.map((cf) => (
-                  <td
-                    key={cf.yearIndex}
-                    className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
-                      cf.pvCashFlow >= 0
-                        ? 'text-slate-800 dark:text-slate-200'
-                        : 'text-[#C81E1E] dark:text-[#FF6961]'
-                    }`}
-                  >
-                    {fmtMoney(cf.pvCashFlow)}
-                  </td>
-                ))}
-              </tr>
+                  <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
+                    <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                      <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                        PV Arus Kas
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-white/[0.06]">
+                      <MiniSparkline
+                        values={result.cashFlows.map((cf) => cf.pvCashFlow)}
+                        width={68}
+                        height={20}
+                        autoTone
+                        showZeroLine
+                      />
+                    </td>
+                    {visibleCashFlows.map((cf) => (
+                      <td
+                        key={cf.yearIndex}
+                        className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
+                          cf.pvCashFlow >= 0
+                            ? 'text-slate-800 dark:text-slate-200'
+                            : 'text-[#C81E1E] dark:text-[#FF6961]'
+                        }`}
+                      >
+                        {fmtMoney(cf.pvCashFlow)}
+                      </td>
+                    ))}
+                    <td
+                      className={`md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1] ${
+                        result.npv >= 0
+                          ? 'text-[#15803D] dark:text-[#30D158]'
+                          : 'text-[#C81E1E] dark:text-[#FF6961]'
+                      }`}
+                    >
+                      {fmtMoney(result.npv, { compact: true })}
+                    </td>
+                  </tr>
+                </>
+              )}
 
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/80 font-bold">
                 <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-slate-900 dark:text-white border-r border-slate-200 dark:border-white/[0.1]">
@@ -1252,7 +1618,16 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     PV Kumulatif (NPV Berjalan)
                   </div>
                 </td>
-                {result.cashFlows.map((cf) => (
+                <td className="py-2.5 px-2.5 text-center border-r border-slate-200/70 dark:border-white/[0.08]">
+                  <MiniSparkline
+                    values={result.cashFlows.map((cf) => cf.cumulativePv)}
+                    width={68}
+                    height={22}
+                    autoTone
+                    showZeroLine
+                  />
+                </td>
+                {visibleCashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
                     className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -1264,6 +1639,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     {fmtMoney(cf.cumulativePv)}
                   </td>
                 ))}
+                <td
+                  className={`md:sticky md:right-0 md:z-10 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1] ${
+                    result.npv >= 0
+                      ? 'text-[#15803D] dark:text-[#30D158]'
+                      : 'text-[#C81E1E] dark:text-[#FF6961]'
+                  }`}
+                >
+                  {fmtMoney(result.npv, { compact: true })}
+                </td>
               </tr>
             </tbody>
           </table>

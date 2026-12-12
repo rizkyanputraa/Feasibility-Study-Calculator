@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, ChevronDown, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, CopyCheck, Divide, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type {
   CurrencyCode,
   ForeignCurrencyCode,
@@ -25,6 +25,7 @@ import { InfoTooltip } from '../InfoTooltip';
 import { IOSSwitch } from '../IOSSwitch';
 import { StepVisualBanner } from '../StepVisualBanner';
 import { AutoScrollText } from '../AutoScrollText';
+import { MiniSparkline } from '../MiniSparkline';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AnimatedNumber,
@@ -124,6 +125,66 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
 
   const updateItem = (id: string, updater: (item: InvestmentItem) => InvestmentItem) => {
     onInvestmentsChange(investments.map((item) => (item.id === id ? updater(item) : item)));
+  };
+
+  const handleCopyStagedFromYear0 = (id: string) => {
+    updateItem(id, (prev) => {
+      const len = duration + 1;
+      if (prev.inputMode === 'unit_price') {
+        const baseQty = prev.stagedQuantities?.[0] ?? 0;
+        const nextQtys = new Array(len).fill(baseQty);
+        return {
+          ...prev,
+          stagedQuantities: nextQtys,
+          stagedAmounts: computeInvestmentAmountsFromUnits(nextQtys, prev.unitPrice ?? 0, duration),
+        };
+      }
+      const baseAmt = prev.stagedAmounts[0] ?? 0;
+      return {
+        ...prev,
+        stagedAmounts: new Array(len).fill(baseAmt),
+      };
+    });
+  };
+
+  const handleSplitStagedEvenly = (id: string) => {
+    updateItem(id, (prev) => {
+      const len = duration + 1;
+      if (prev.inputMode === 'unit_price') {
+        const existingQtys = ensureMinArrayLength(prev.stagedQuantities ?? [], len, 0);
+        const totalQty = existingQtys.reduce((s, v) => s + (v ?? 0), 0);
+        const perYear = Number((totalQty / len).toFixed(2));
+        const nextQtys = new Array(len).fill(perYear);
+        return {
+          ...prev,
+          stagedQuantities: nextQtys,
+          stagedAmounts: computeInvestmentAmountsFromUnits(nextQtys, prev.unitPrice ?? 0, duration),
+        };
+      }
+      const existingAmts = ensureMinArrayLength(prev.stagedAmounts, len, 0);
+      const totalAmt = existingAmts.reduce((s, v) => s + (v ?? 0), 0);
+      const baseSlice = Math.floor(totalAmt / len);
+      const remainder = Math.round(totalAmt - baseSlice * len);
+      const nextAmts = new Array(len).fill(baseSlice);
+      if (nextAmts.length > 0) {
+        nextAmts[0] += remainder;
+      }
+      return {
+        ...prev,
+        stagedAmounts: nextAmts,
+      };
+    });
+  };
+
+  const handleResetStaged = (id: string) => {
+    updateItem(id, (prev) => {
+      const len = duration + 1;
+      return {
+        ...prev,
+        stagedQuantities: prev.inputMode === 'unit_price' ? new Array(len).fill(0) : prev.stagedQuantities,
+        stagedAmounts: new Array(len).fill(0),
+      };
+    });
   };
 
   const schedules = investments.map((item) =>
@@ -294,6 +355,19 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                   </button>
 
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                    {item.timingMode === 'staged' && duration >= 1 && (
+                      <div
+                        className="hidden md:flex items-center px-2 py-1 rounded-[10px] bg-[#F5F5F7] dark:bg-[#2C2C2E]"
+                        title={`Pola investasi Thn 0–${duration}`}
+                      >
+                        <MiniSparkline
+                          values={sched.investmentOutflowByYear}
+                          width={68}
+                          height={22}
+                          color="#F59E0B"
+                        />
+                      </div>
+                    )}
                     <div className="text-right">
                       <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
                         Total Investasi
@@ -740,124 +814,179 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
 
                     {/* Staged Investment Yearly Table */}
                     <CollapsibleContent isOpen={item.timingMode === 'staged'}>
-                      <div className="pt-2 overflow-x-auto pb-1">
-                        <table className="w-full border-collapse text-xs">
-                          <thead>
-                            <tr className="border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
-                              <th className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 pr-3 text-left font-medium whitespace-nowrap min-w-[130px] border-r border-slate-100 dark:border-white/[0.08]">
-                                Investasi Bertahap
-                              </th>
-                              {Array.from({ length: duration + 1 }, (_, t) => (
-                                <th
-                                  key={t}
-                                  className="py-2 px-2 text-right font-medium whitespace-nowrap min-w-[135px]"
-                                >
-                                  Thn {t} ({baseYear + t})
+                      <div className="pt-2 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                            Isi cepat jadwal investasi bertahap (Thn 0–{duration}):
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyStagedFromYear0(item.id)}
+                              title="Salin nilai Tahun 0 ke seluruh tahun berikutnya"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[9px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/30 transition-colors cursor-pointer"
+                            >
+                              <CopyCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Salin Thn 0</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSplitStagedEvenly(item.id)}
+                              title="Bagi rata total investasi saat ini ke seluruh tahun"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[9px] bg-[#F2F2F7] dark:bg-[#2C2C2E] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                            >
+                              <Divide className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Bagi Rata</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleResetStaged(item.id)}
+                              title="Nolkan seluruh jadwal investasi bertahap"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[9px] bg-[#FF3B30]/10 text-xs font-semibold text-[#C81E1E] dark:text-[#FF6961] hover:bg-[#FF3B30]/18 transition-colors cursor-pointer"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Reset 0</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto pb-1 border border-black/[0.06] dark:border-white/[0.08] rounded-xl">
+                          <table className="w-full border-collapse text-xs">
+                            <thead>
+                              <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
+                                <th className="sticky left-0 top-0 z-30 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-2.5 sm:px-3 text-left font-medium w-[116px] min-w-[116px] sm:w-auto sm:min-w-[135px] whitespace-normal sm:whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
+                                  Investasi Bertahap
                                 </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                            {item.inputMode === 'unit_price' ? (
-                              <>
-                                <tr>
-                                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                                    Jumlah ({item.unitLabel?.trim() || 'unit'})
-                                  </td>
-                                  {Array.from({ length: duration + 1 }, (_, t) => (
-                                    <td key={t} className="py-2 px-1.5">
-                                      <CurrencyInput
-                                        value={item.stagedQuantities?.[t] ?? 0}
-                                        onChange={(newQty) =>
-                                          updateItem(item.id, (prev) => {
-                                            const nextQtys = ensureMinArrayLength(
-                                              prev.stagedQuantities ?? [],
-                                              duration + 1,
-                                              0,
-                                            );
-                                            nextQtys[t] = newQty;
-                                            return {
-                                              ...prev,
-                                              stagedQuantities: nextQtys,
-                                              stagedAmounts: computeInvestmentAmountsFromUnits(
-                                                nextQtys,
-                                                prev.unitPrice ?? 0,
-                                                duration,
-                                              ),
-                                            };
-                                          })
-                                        }
-                                        ariaLabel={`Jumlah ${item.name} bertahap Tahun ${t}`}
-                                        prefix=""
-                                        suffix={item.unitLabel?.trim() || undefined}
-                                        allowDecimal
-                                        min={0}
-                                      />
+                                {Array.from({ length: duration + 1 }, (_, t) => (
+                                  <th
+                                    key={t}
+                                    className="sticky top-0 z-20 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-2 text-right font-medium whitespace-nowrap min-w-[125px] md:min-w-[135px]"
+                                  >
+                                    Thn {t} ({baseYear + t})
+                                  </th>
+                                ))}
+                                <th className="sticky top-0 z-20 md:right-0 md:z-30 bg-[#EFF6FF] dark:bg-[#102033] py-2 px-3 text-right font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap min-w-[110px] md:min-w-[120px] border-l border-slate-200 dark:border-white/[0.1]">
+                                  Total
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                              {item.inputMode === 'unit_price' ? (
+                                <>
+                                  <tr>
+                                    <td className="sticky left-0 z-10 w-[116px] min-w-[116px] sm:w-auto whitespace-normal sm:whitespace-nowrap bg-white dark:bg-[#1C1C1E] py-2.5 px-2.5 sm:px-3 font-medium text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                                      Jumlah ({item.unitLabel?.trim() || 'unit'})
                                     </td>
-                                  ))}
-                                </tr>
-                                <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
-                                  <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
-                                    Nominal ({itemCurrency})
-                                  </td>
-                                  {Array.from({ length: duration + 1 }, (_, t) => (
-                                    <td
-                                      key={t}
-                                      className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
-                                    >
-                                      {formatCurrency(item.stagedAmounts[t] ?? 0, itemCurrency)}
+                                    {Array.from({ length: duration + 1 }, (_, t) => (
+                                      <td key={t} className="py-2 px-1.5">
+                                        <CurrencyInput
+                                          value={item.stagedQuantities?.[t] ?? 0}
+                                          onChange={(newQty) =>
+                                            updateItem(item.id, (prev) => {
+                                              const nextQtys = ensureMinArrayLength(
+                                                prev.stagedQuantities ?? [],
+                                                duration + 1,
+                                                0,
+                                              );
+                                              nextQtys[t] = newQty;
+                                              return {
+                                                ...prev,
+                                                stagedQuantities: nextQtys,
+                                                stagedAmounts: computeInvestmentAmountsFromUnits(
+                                                  nextQtys,
+                                                  prev.unitPrice ?? 0,
+                                                  duration,
+                                                ),
+                                              };
+                                            })
+                                          }
+                                          ariaLabel={`Jumlah ${item.name} bertahap Tahun ${t}`}
+                                          prefix=""
+                                          suffix={item.unitLabel?.trim() || undefined}
+                                          allowDecimal
+                                          min={0}
+                                        />
+                                      </td>
+                                    ))}
+                                    <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                                      {Array.from({ length: duration + 1 }, (_, t) => item.stagedQuantities?.[t] ?? 0)
+                                        .reduce((s, v) => s + v, 0)
+                                        .toLocaleString('id-ID')}{' '}
+                                      {item.unitLabel?.trim() || 'unit'}
                                     </td>
-                                  ))}
-                                </tr>
-                              </>
-                            ) : (
-                              <>
-                                <tr>
-                                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                                    {`Nominal (${itemMeta.symbol}${isForeign ? ` ${itemCurrency}` : ''})`}
-                                  </td>
-                                  {Array.from({ length: duration + 1 }, (_, t) => (
-                                    <td key={t} className="py-2 px-1.5">
-                                      <CurrencyInput
-                                        value={item.stagedAmounts[t] ?? 0}
-                                        onChange={(val) =>
-                                          updateItem(item.id, (prev) => {
-                                            const next = ensureMinArrayLength(
-                                              prev.stagedAmounts,
-                                              duration + 1,
-                                              0,
-                                            );
-                                            next[t] = val;
-                                            return { ...prev, stagedAmounts: next };
-                                          })
-                                        }
-                                        ariaLabel={`${item.name} bertahap Tahun ${t}`}
-                                        prefix={itemMeta.symbol}
-                                        allowDecimal={isForeign}
-                                        min={0}
-                                      />
-                                    </td>
-                                  ))}
-                                </tr>
-                                {isForeign && (
+                                  </tr>
                                   <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
-                                    <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 pr-3 font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
-                                      Setara Rupiah (1 {itemCurrency} = {formatRupiah(itemRateToIdr)})
+                                    <td className="sticky left-0 z-10 w-[116px] min-w-[116px] sm:w-auto whitespace-normal sm:whitespace-nowrap bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-3 font-medium text-slate-600 dark:text-slate-300 border-r border-slate-200 dark:border-white/[0.1]">
+                                      Nominal ({itemCurrency})
                                     </td>
                                     {Array.from({ length: duration + 1 }, (_, t) => (
                                       <td
                                         key={t}
-                                        className="py-2 px-3 text-right tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                                        className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
                                       >
-                                        {formatRupiah((item.stagedAmounts[t] ?? 0) * itemRateToIdr)}
+                                        {formatCurrency(item.stagedAmounts[t] ?? 0, itemCurrency)}
                                       </td>
                                     ))}
+                                    <td className="md:sticky md:right-0 md:z-10 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-3 text-right tabular-nums font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                                      {formatCurrency(rawItemTotal, itemCurrency, { compact: true })}
+                                    </td>
                                   </tr>
-                                )}
-                              </>
-                            )}
-                          </tbody>
-                        </table>
+                                </>
+                              ) : (
+                                <>
+                                  <tr>
+                                    <td className="sticky left-0 z-10 w-[116px] min-w-[116px] sm:w-auto whitespace-normal sm:whitespace-nowrap bg-white dark:bg-[#1C1C1E] py-2.5 px-2.5 sm:px-3 font-medium text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                                      {`Nominal (${itemMeta.symbol}${isForeign ? ` ${itemCurrency}` : ''})`}
+                                    </td>
+                                    {Array.from({ length: duration + 1 }, (_, t) => (
+                                      <td key={t} className="py-2 px-1.5">
+                                        <CurrencyInput
+                                          value={item.stagedAmounts[t] ?? 0}
+                                          onChange={(val) =>
+                                            updateItem(item.id, (prev) => {
+                                              const next = ensureMinArrayLength(
+                                                prev.stagedAmounts,
+                                                duration + 1,
+                                                0,
+                                              );
+                                              next[t] = val;
+                                              return { ...prev, stagedAmounts: next };
+                                            })
+                                          }
+                                          ariaLabel={`${item.name} bertahap Tahun ${t}`}
+                                          prefix={itemMeta.symbol}
+                                          allowDecimal={isForeign}
+                                          min={0}
+                                        />
+                                      </td>
+                                    ))}
+                                    <td className="md:sticky md:right-0 md:z-10 bg-[#EFF6FF] dark:bg-[#102033] py-2.5 px-3 text-right tabular-nums font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                                      {formatCurrency(rawItemTotal, itemCurrency, { compact: true })}
+                                    </td>
+                                  </tr>
+                                  {isForeign && (
+                                    <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
+                                      <td className="sticky left-0 z-10 w-[116px] min-w-[116px] sm:w-auto whitespace-normal sm:whitespace-nowrap bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-3 font-medium text-slate-500 dark:text-slate-400 border-r border-slate-200 dark:border-white/[0.1]">
+                                        Setara Rupiah (1 {itemCurrency} = {formatRupiah(itemRateToIdr)})
+                                      </td>
+                                      {Array.from({ length: duration + 1 }, (_, t) => (
+                                        <td
+                                          key={t}
+                                          className="py-2 px-3 text-right tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                                        >
+                                          {formatRupiah((item.stagedAmounts[t] ?? 0) * itemRateToIdr)}
+                                        </td>
+                                      ))}
+                                      <td className="md:sticky md:right-0 md:z-10 bg-[#F8FAFC] dark:bg-[#192330] py-2 px-3 text-right tabular-nums font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap border-l border-slate-200 dark:border-white/[0.1]">
+                                        {formatRupiah(itemTotal, { compact: true })}
+                                      </td>
+                                    </tr>
+                                  )}
+                                </>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     </CollapsibleContent>
                   </div>

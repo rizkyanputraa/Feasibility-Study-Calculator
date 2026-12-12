@@ -34,6 +34,21 @@ interface ExtractDocumentBody {
   userHint?: string;
 }
 
+interface FsChatMessageInput {
+  role?: string;
+  text?: string;
+}
+
+interface FsChatBody {
+  projectContext?: string;
+  messages?: FsChatMessageInput[];
+  mode?: 'chat' | 'detailed_narrative';
+}
+
+const MAX_FS_CONTEXT_CHARS = 50_000;
+const MAX_CHAT_MESSAGES = 16;
+const MAX_CHAT_MESSAGE_CHARS = 4_000;
+
 const EXTRACTION_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -170,12 +185,17 @@ function isTransientError(err: unknown): boolean {
 
 function classifyGeminiError(
   err: unknown,
-  context: 'document' | 'memo' = 'document',
+  context: 'document' | 'memo' | 'chat' = 'document',
 ): { status: number; message: string } {
   const status = (err as { status?: number })?.status;
   const rawMessage = err instanceof Error ? err.message : String(err);
   const upper = rawMessage.toUpperCase();
-  const actionLabel = context === 'memo' ? 'Buat Narasi AI' : 'Analisis & Ekstrak Data';
+  const actionLabel =
+    context === 'memo'
+      ? 'Buat Narasi AI'
+      : context === 'chat'
+      ? 'Kirim Pertanyaan'
+      : 'Analisis & Ekstrak Data';
 
   if (upper.includes('API_KEY_INVALID') || upper.includes('PERMISSION_DENIED') || status === 403 || upper.includes('403')) {
     return {
@@ -213,6 +233,8 @@ function classifyGeminiError(
     message:
       context === 'memo'
         ? 'Gagal menyusun memo eksekutif dengan AI. Silakan coba kembali dalam beberapa saat.'
+        : context === 'chat'
+        ? 'Gagal memproses pertanyaan dengan AI. Silakan coba beberapa saat lagi.'
         : 'Gagal memproses dokumen dengan AI. Pastikan isi dokumen terbaca jelas dan coba kembali.',
   };
 }
@@ -242,6 +264,46 @@ async function generateExtractionWithRetry(
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema: EXTRACTION_SCHEMA,
+          ...(useThinkingLow
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
+        },
+      });
+    } catch (err) {
+      lastError = err;
+      if (i < attempts.length - 1 && isTransientError(err)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError;
+}
+
+async function openFsChatStreamWithRetry(
+  ai: GoogleGenAI,
+  contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>,
+  systemInstruction: string,
+) {
+  const attempts: Array<{ model: string; useThinkingLow: boolean; delayBeforeMs: number }> = [
+    { model: 'gemini-3.5-flash-lite', useThinkingLow: false, delayBeforeMs: 0 },
+    { model: 'gemini-3.5-flash-lite', useThinkingLow: false, delayBeforeMs: 450 },
+    { model: 'gemini-4-hydrogen', useThinkingLow: true, delayBeforeMs: 250 },
+  ];
+
+  let lastError: unknown;
+  for (let i = 0; i < attempts.length; i++) {
+    const { model, useThinkingLow, delayBeforeMs } = attempts[i];
+    if (delayBeforeMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayBeforeMs));
+    }
+    try {
+      return await ai.models.generateContentStream({
+        model,
+        contents,
+        config: {
+          systemInstruction,
           ...(useThinkingLow
             ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
             : {}),
@@ -504,6 +566,137 @@ async function startServer(): Promise<void> {
     } catch (err) {
       const classified = classifyGeminiError(err);
       res.status(classified.status).json({ error: classified.message });
+    }
+  });
+
+  app.post('/api/fs-chat', async (req, res) => {
+    const body = (req.body ?? {}) as FsChatBody;
+    const projectContext =
+      typeof body.projectContext === 'string' ? body.projectContext.trim() : '';
+
+    if (!projectContext) {
+      res.status(400).json({
+        error: 'Data proyek studi kelayakan tidak tersedia untuk dianalisis.',
+      });
+      return;
+    }
+
+    if (projectContext.length > MAX_FS_CONTEXT_CHARS) {
+      res.status(413).json({
+        error: 'Ukuran ringkasan data proyek melebihi batas maksimal.',
+      });
+      return;
+    }
+
+    const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+    const normalizedMessages = rawMessages
+      .slice(-MAX_CHAT_MESSAGES)
+      .map((msg) => ({
+        role: msg.role === 'model' ? ('model' as const) : ('user' as const),
+        text: typeof msg.text === 'string' ? msg.text.trim().slice(0, MAX_CHAT_MESSAGE_CHARS) : '',
+      }))
+      .filter((msg) => msg.text.length > 0);
+
+    if (
+      normalizedMessages.length === 0 ||
+      normalizedMessages[normalizedMessages.length - 1].role !== 'user'
+    ) {
+      res.status(400).json({
+        error: 'Tuliskan pertanyaan terlebih dahulu sebelum mengirim.',
+      });
+      return;
+    }
+
+    const ai = createAiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY belum dikonfigurasi di server. Tambahkan secret GEMINI_API_KEY di Settings > Secrets untuk mengaktifkan fitur Tanya AI.',
+      });
+      return;
+    }
+
+    const mode = body.mode === 'detailed_narrative' ? 'detailed_narrative' : 'chat';
+    const systemInstruction = (
+      mode === 'detailed_narrative'
+        ? [
+            'Anda adalah analis studi kelayakan bisnis (Feasibility Study) dan penyusun laporan eksekutif senior di Indonesia.',
+            'Tugas Anda: menyusun NARASI RINGKASAN STUDI KELAYAKAN YANG MENDETAIL, runtut, formal, dan siap digunakan dalam dokumen laporan bisnis atau memo investasi berdasarkan DATA PROYEK AKTIF di bawah ini.',
+            'Struktur wajib narasi (gunakan heading `##` yang jelas dan paragraf analitis yang mengalir, dilengkapi poin ringkas/angka tebal `**...**` bila memperjelas data):',
+            '## 1. Pendahuluan, Profil Proyek & Asumsi Dasar (nama proyek, horizon analisis, tahun dasar, WACC, tarif pajak, kompensasi rugi fiskal, mata uang/kurs, serta asumsi bisnis dan target pasar jika tersedia)',
+            '## 2. Kebutuhan Investasi & Struktur Permodalan (rincian CapEx upfront/bertahap, kebijakan penyusutan dan nilai sisa, serta modal kerja awal dan pengembaliannya)',
+            '## 3. Proyeksi Pendapatan, Biaya Operasional & Arus Kas (komponen pendapatan utama, pertumbuhan/eskalasi, struktur OpEx dan bagi hasil bila aktif, dinamika EBITDA, laba bersih, serta puncak arus kas tahunan)',
+            '## 4. Evaluasi Kelayakan Finansial (analisis mendalam atas NPV, perbandingan IRR vs WACC beserta spread-nya, Simple & Discounted Payback Period, Profitability Index, dan PV arus kas masuk vs investasi)',
+            '## 5. Kinerja Rasio Keuangan & Titik Impas (BEP) (rata-rata EBITDA Margin, Net Margin, Operating Ratio, ROA, ROIC, Cash Conversion, serta nilai BEP dan Margin of Safety)',
+            '## 6. Analisis Sensitivitas, Skenario & Batas Aman (Switching Values) (variabel paling sensitif, ketahanan di skenario Pesimis/Moderat/Optimis, serta batas aman penurunan pendapatan atau kenaikan biaya sebelum NPV=0)',
+            '## 7. Risiko Utama, Mitigasi & Kesimpulan Rekomendasi (risiko tercatat beserta mitigasi praktis dan keputusan kelayakan akhir yang tegas).',
+            'Aturan ketat:',
+            '- Gunakan HANYA angka yang terdapat pada DATA PROYEK AKTIF (jangan mengarang angka eksternal).',
+            '- Tulis dalam Bahasa Indonesia bisnis yang lugas, berwibawa, namun mudah dipahami manajemen maupun investor.',
+            '- Berikan pembahasan yang mendalam dan menyeluruh (sekitar 750–1.300 kata). Jika data proyek masih kosong (Rp 0), jelaskan bagian yang belum terisi agar pengguna tahu apa yang perlu dilengkapi.',
+          ]
+        : [
+            'Anda adalah penasihat keuangan dan analis studi kelayakan bisnis (Feasibility Study) senior di Indonesia.',
+            'Tugas Anda: menjawab pertanyaan pengguna secara akurat, tajam, praktis, dan mudah dipahami terkait data studi kelayakan proyek aktif di bawah ini.',
+            'Aturan wajib:',
+            '- Gunakan HANYA angka dan fakta yang tercantum dalam DATA PROYEK AKTIF di bawah sebagai sumber kebenaran. Jangan mengarang angka proyek.',
+            '- Jika Anda melakukan perhitungan turunan dari angka proyek (misalnya selisih, rasio, atau simulasi dampak), tunjukkan langkah atau asumsi perhitungannya secara jelas.',
+            '- Jika data proyek masih kosong atau bernilai nol, beri tahu dengan sopan bagian mana yang perlu diisi pengguna terlebih dahulu.',
+            '- Gunakan Bahasa Indonesia yang natural dan profesional. Format jawaban dengan poin ringkas, angka tebal (**...**), atau tabel kecil bila membantu pembacaan.',
+            '- Jawab langsung ke inti persoalan (tidak bertele-tele, idealnya 150–350 kata kecuali pengguna meminta rincian mendalam).',
+          ]
+    )
+      .concat(['', '=== DATA PROYEK AKTIF ===', projectContext])
+      .join('\n');
+
+    const contents = normalizedMessages.map((m) => ({
+      role: m.role,
+      parts: [{ text: m.text }],
+    }));
+
+    let clientAborted = false;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientAborted = true;
+      }
+    });
+
+    try {
+      const stream = await openFsChatStreamWithRetry(ai, contents, systemInstruction);
+      if (clientAborted) {
+        return;
+      }
+
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      for await (const chunk of stream) {
+        if (clientAborted) break;
+        const delta = chunk.text;
+        if (delta) {
+          res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+        }
+      }
+
+      if (!clientAborted && !res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+        res.end();
+      }
+    } catch (err) {
+      const classified = classifyGeminiError(err, 'chat');
+      if (!res.headersSent) {
+        res.status(classified.status).json({ error: classified.message });
+      } else if (!clientAborted && !res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ error: classified.message })}\n\n`);
+        res.end();
+      }
+    } finally {
+      if (res.headersSent && !res.writableEnded) {
+        res.end();
+      }
     }
   });
 

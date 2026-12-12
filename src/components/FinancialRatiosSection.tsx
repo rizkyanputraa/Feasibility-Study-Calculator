@@ -17,6 +17,7 @@ import type { FeasibilityResult, ProjectState } from '../types/feasibility';
 import { computeAnnualFinancialRatios } from '../utils/financialRatios';
 import { formatPercent } from '../utils/formatters';
 import { InfoTooltip } from './InfoTooltip';
+import { MiniSparkline } from './MiniSparkline';
 import { AnimatePresence, motion } from 'motion/react';
 import { AnimatedNumber, IOS_SPRING, SMOOTH_EASE } from './MotionPrimitives';
 
@@ -52,11 +53,36 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
   isDark,
 }) => {
   const [chartTab, setChartTab] = useState<RatioChartTab>('margins');
+  const [yearChunkIndex, setYearChunkIndex] = useState<number>(-1);
 
   const report = useMemo(
     () => computeAnnualFinancialRatios(state, result),
     [state, result],
   );
+
+  const yearChunkSize = 5;
+  const yearChunks = useMemo(() => {
+    if (report.yearlyRatios.length < 8) return [];
+    return Array.from(
+      { length: Math.ceil(report.yearlyRatios.length / yearChunkSize) },
+      (_, chunkIdx) => {
+        const start = chunkIdx * yearChunkSize;
+        const end = Math.min(report.yearlyRatios.length, start + yearChunkSize);
+        const firstYear = report.yearlyRatios[start]?.yearIndex ?? start + 1;
+        const lastYear = report.yearlyRatios[end - 1]?.yearIndex ?? end;
+        return {
+          index: chunkIdx,
+          label: `Thn ${firstYear}–${lastYear}`,
+          items: report.yearlyRatios.slice(start, end),
+        };
+      },
+    );
+  }, [report.yearlyRatios]);
+
+  const visibleRatios =
+    yearChunkIndex >= 0 && yearChunks[yearChunkIndex]
+      ? yearChunks[yearChunkIndex].items
+      : report.yearlyRatios;
 
   const chartData = useMemo(
     () =>
@@ -446,19 +472,57 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
           </div>
 
           {/* Annual Ratios Table */}
-          <div className="overflow-x-auto rounded-[16px] border border-black/[0.06] dark:border-white/[0.08]">
+          {yearChunks.length > 0 && (
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Filter Rentang Tahun Tabel Rasio:
+              </span>
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[10px] bg-[#F2F2F7] dark:bg-[#2C2C2E]">
+                <button
+                  type="button"
+                  onClick={() => setYearChunkIndex(-1)}
+                  className={`px-2.5 py-1 rounded-[7px] text-xs font-semibold transition-colors cursor-pointer ${
+                    yearChunkIndex === -1
+                      ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                  }`}
+                >
+                  Semua
+                </button>
+                {yearChunks.map((ch) => (
+                  <button
+                    key={ch.index}
+                    type="button"
+                    onClick={() => setYearChunkIndex(ch.index)}
+                    className={`px-2.5 py-1 rounded-[7px] text-xs font-semibold transition-colors cursor-pointer ${
+                      yearChunkIndex === ch.index
+                        ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
+                    }`}
+                  >
+                    {ch.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="overflow-auto max-h-[520px] rounded-[16px] border border-black/[0.06] dark:border-white/[0.08]">
             <table className="w-full text-xs sm:text-sm border-collapse">
               <thead>
                 <tr className="bg-[#F5F5F7] dark:bg-[#2C2C2E] border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <th className="sticky left-0 z-10 bg-[#F5F5F7] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold text-slate-700 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                  <th className="sticky left-0 top-0 z-30 bg-[#F5F5F7] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold text-slate-700 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
                     <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug">
                       Indikator Rasio
                     </div>
                   </th>
-                  {report.yearlyRatios.map((r) => (
+                  <th className="sticky top-0 z-20 bg-[#F5F5F7] dark:bg-[#2C2C2E] py-2.5 px-2.5 text-center font-semibold text-slate-700 dark:text-slate-200 min-w-[82px] border-r border-black/[0.05] dark:border-white/[0.07]">
+                    Grafik
+                  </th>
+                  {visibleRatios.map((r) => (
                     <th
                       key={r.yearIndex}
-                      className="py-2.5 px-2.5 sm:px-3 text-right font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap tabular-nums"
+                      className="sticky top-0 z-20 bg-[#F5F5F7] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-right font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap tabular-nums"
                     >
                       <div>Thn {r.yearIndex}</div>
                       <div className="text-xs font-normal text-slate-500 dark:text-slate-400">
@@ -466,7 +530,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       </div>
                     </th>
                   ))}
-                  <th className="py-2.5 px-2.5 sm:px-3 text-right font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap tabular-nums bg-[#EFF6FF]/70 dark:bg-[#102033]">
+                  <th className="sticky top-0 z-20 md:right-0 md:z-30 py-2.5 px-2.5 sm:px-3 text-right font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap tabular-nums bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08]">
                     Rata-Rata
                   </th>
                 </tr>
@@ -483,7 +547,16 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       />
                     </div>
                   </td>
-                  {report.yearlyRatios.map((r) => (
+                  <td className="py-2 px-2.5 text-center border-r border-black/[0.05] dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={report.yearlyRatios.map((r) => r.ebitdaMarginPct ?? 0)}
+                      width={66}
+                      height={20}
+                      autoTone
+                      showZeroLine
+                    />
+                  </td>
+                  {visibleRatios.map((r) => (
                     <td
                       key={r.yearIndex}
                       className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -495,7 +568,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.ebitdaMarginPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="md:sticky md:right-0 md:z-10 py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08] text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgEbitdaMarginPct)}
                   </td>
                 </tr>
@@ -511,7 +584,16 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       />
                     </div>
                   </td>
-                  {report.yearlyRatios.map((r) => (
+                  <td className="py-2 px-2.5 text-center border-r border-black/[0.05] dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={report.yearlyRatios.map((r) => r.ebitMarginPct ?? 0)}
+                      width={66}
+                      height={20}
+                      autoTone
+                      showZeroLine
+                    />
+                  </td>
+                  {visibleRatios.map((r) => (
                     <td
                       key={r.yearIndex}
                       className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -523,7 +605,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.ebitMarginPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="md:sticky md:right-0 md:z-10 py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08] text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgEbitMarginPct)}
                   </td>
                 </tr>
@@ -539,7 +621,16 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       />
                     </div>
                   </td>
-                  {report.yearlyRatios.map((r) => (
+                  <td className="py-2 px-2.5 text-center border-r border-black/[0.05] dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={report.yearlyRatios.map((r) => r.netMarginPct ?? 0)}
+                      width={66}
+                      height={20}
+                      autoTone
+                      showZeroLine
+                    />
+                  </td>
+                  {visibleRatios.map((r) => (
                     <td
                       key={r.yearIndex}
                       className={`py-2.5 px-2.5 sm:px-3 text-right font-semibold tabular-nums whitespace-nowrap ${
@@ -551,7 +642,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.netMarginPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-[#0055B3] dark:text-[#64D2FF]">
+                  <td className="md:sticky md:right-0 md:z-10 py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08] text-[#0055B3] dark:text-[#64D2FF]">
                     {fmtRatioCell(summary.avgNetMarginPct)}
                   </td>
                 </tr>
@@ -567,7 +658,15 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       />
                     </div>
                   </td>
-                  {report.yearlyRatios.map((r) => (
+                  <td className="py-2 px-2.5 text-center border-r border-black/[0.05] dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={report.yearlyRatios.map((r) => r.operatingRatioPct ?? 0)}
+                      width={66}
+                      height={20}
+                      color="#F59E0B"
+                    />
+                  </td>
+                  {visibleRatios.map((r) => (
                     <td
                       key={r.yearIndex}
                       className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -579,7 +678,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.operatingRatioPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="md:sticky md:right-0 md:z-10 py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08] text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgOperatingRatioPct)}
                   </td>
                 </tr>
@@ -595,7 +694,16 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       />
                     </div>
                   </td>
-                  {report.yearlyRatios.map((r) => (
+                  <td className="py-2 px-2.5 text-center border-r border-black/[0.05] dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={report.yearlyRatios.map((r) => r.roicPct ?? 0)}
+                      width={66}
+                      height={20}
+                      color="#7C3AED"
+                      showZeroLine
+                    />
+                  </td>
+                  {visibleRatios.map((r) => (
                     <td
                       key={r.yearIndex}
                       className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -609,7 +717,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.roicPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="md:sticky md:right-0 md:z-10 py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08] text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgRoicPct)}
                   </td>
                 </tr>
@@ -625,7 +733,16 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       />
                     </div>
                   </td>
-                  {report.yearlyRatios.map((r) => (
+                  <td className="py-2 px-2.5 text-center border-r border-black/[0.05] dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={report.yearlyRatios.map((r) => r.roaPct ?? 0)}
+                      width={66}
+                      height={20}
+                      color="#0EA5E9"
+                      showZeroLine
+                    />
+                  </td>
+                  {visibleRatios.map((r) => (
                     <td
                       key={r.yearIndex}
                       className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -637,7 +754,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.roaPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="md:sticky md:right-0 md:z-10 py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08] text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgRoaPct)}
                   </td>
                 </tr>
@@ -653,7 +770,16 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       />
                     </div>
                   </td>
-                  {report.yearlyRatios.map((r) => (
+                  <td className="py-2 px-2.5 text-center border-r border-black/[0.05] dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={report.yearlyRatios.map((r) => r.capexReturnPct ?? 0)}
+                      width={66}
+                      height={20}
+                      color="#10B981"
+                      showZeroLine
+                    />
+                  </td>
+                  {visibleRatios.map((r) => (
                     <td
                       key={r.yearIndex}
                       className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
@@ -665,7 +791,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.capexReturnPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="md:sticky md:right-0 md:z-10 py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08] text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgCapexReturnPct)}
                   </td>
                 </tr>
@@ -681,7 +807,16 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       />
                     </div>
                   </td>
-                  {report.yearlyRatios.map((r) => (
+                  <td className="py-2 px-2.5 text-center border-r border-black/[0.05] dark:border-white/[0.06]">
+                    <MiniSparkline
+                      values={report.yearlyRatios.map((r) => r.cashConversionPct ?? 0)}
+                      width={66}
+                      height={20}
+                      autoTone
+                      showZeroLine
+                    />
+                  </td>
+                  {visibleRatios.map((r) => (
                     <td
                       key={r.yearIndex}
                       className="py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300"
@@ -689,7 +824,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.cashConversionPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="md:sticky md:right-0 md:z-10 py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF] dark:bg-[#102033] border-l border-black/[0.06] dark:border-white/[0.08] text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgCashConversionPct)}
                   </td>
                 </tr>
