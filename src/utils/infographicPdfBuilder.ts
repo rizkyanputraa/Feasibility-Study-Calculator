@@ -10,6 +10,11 @@ import type {
 import { CURRENCY_META, normalizeCurrencyCode, resolveCurrencyRateToIdr } from './currencies';
 import { computeExecutiveMetrics, type DriverShareItem } from './executiveMetrics';
 import { computeAnnualFinancialRatios } from './financialRatios';
+import {
+  computeBreakEvenAndSwitching,
+  type BreakEvenAndSwitchingReport,
+  type SwitchingValueItem,
+} from './advancedAnalysis';
 import { formatIndex, formatPercent } from './formatters';
 import { drawPdfCorporateLogoBar } from './pdfCorporateLogos';
 
@@ -568,41 +573,41 @@ function drawPaybackTimelineCard(
   drawCard(doc, x, y, w, h, { radius: 3 });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(7.9);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Jalur Balik Modal vs Horizon Proyek', x + 4.5, y + 6);
+  doc.text('Jalur Balik Modal vs Horizon', x + 4, y + 5.8);
 
   const duration = Math.max(1, state.general.duration);
   const rightPillText =
     result.simplePayback.achieved && remainingYears !== null
-      ? `Sisa ${remainingYears.toFixed(1).replace('.', ',')} thn masa profit murni`
-      : `Melewati horizon ${duration} tahun`;
+      ? `Sisa ${remainingYears.toFixed(1).replace('.', ',')} thn profit`
+      : `Lewat ${duration} thn`;
   const pillFill = result.simplePayback.achieved ? COLORS.emeraldLight : COLORS.roseLight;
   const pillTextRgb = result.simplePayback.achieved ? COLORS.emeraldDark : COLORS.roseDark;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
-  const pillW = doc.getTextWidth(rightPillText) + 5;
-  drawPill(doc, x + w - 4.5 - pillW, y + 2.4, rightPillText, pillFill, pillTextRgb, {
-    fontSize: 6.5,
-    padX: 2.5,
-    h: 4.8,
+  doc.setFontSize(5.8);
+  const pillW = doc.getTextWidth(rightPillText) + 4.4;
+  drawPill(doc, x + w - 4 - pillW, y + 2.4, rightPillText, pillFill, pillTextRgb, {
+    fontSize: 5.8,
+    padX: 2.2,
+    h: 4.4,
   });
 
-  const trackX = x + 6;
-  const trackW = w - 12;
-  const trackY = y + 12.6;
-  const trackH = 4;
+  const trackX = x + 5;
+  const trackW = w - 10;
+  const trackY = y + 13.4;
+  const trackH = 3.8;
 
   // Base full track (Profit Zone)
   doc.setFillColor(...(result.simplePayback.achieved ? COLORS.emeraldLight : COLORS.track));
-  doc.roundedRect(trackX, trackY, trackW, trackH, 2, 2, 'F');
+  doc.roundedRect(trackX, trackY, trackW, trackH, 1.9, 1.9, 'F');
 
   // Payback fill bar
   const ratio = paybackRatioPct !== null ? Math.min(100, Math.max(4, paybackRatioPct)) : 100;
   const fillW = (ratio / 100) * trackW;
   doc.setFillColor(...(result.simplePayback.achieved ? COLORS.amberBright : COLORS.rose));
-  doc.roundedRect(trackX, trackY, fillW, trackH, 2, 2, 'F');
+  doc.roundedRect(trackX, trackY, fillW, trackH, 1.9, 1.9, 'F');
 
   // Milestone marker at payback end
   if (result.simplePayback.achieved) {
@@ -610,10 +615,10 @@ function drawPaybackTimelineCard(
     doc.setFillColor(...COLORS.white);
     doc.setDrawColor(...COLORS.emerald);
     doc.setLineWidth(0.5);
-    doc.circle(pinX, trackY + trackH / 2, 2.5, 'FD');
+    doc.circle(pinX, trackY + trackH / 2, 2.3, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6);
+    doc.setFontSize(5.7);
     doc.setTextColor(...COLORS.emeraldDark);
     const label = sanitizePdfText(`Balik Modal (${result.simplePayback.formatted})`);
     const lx = Math.min(trackX + trackW - 22, Math.max(trackX + 20, pinX));
@@ -622,24 +627,108 @@ function drawPaybackTimelineCard(
 
   // Year markers beneath track
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.9);
+  doc.setFontSize(5.6);
   doc.setTextColor(...COLORS.inkMuted);
-  doc.text(`Thn 0 (${state.general.baseYear})`, trackX, y + 21.5);
+  doc.text(`Thn 0 (${state.general.baseYear})`, trackX, y + 22);
   const midYear = Math.round(duration / 2);
   if (duration >= 3) {
     doc.text(
       `Thn ${midYear} (${state.general.baseYear + midYear})`,
       trackX + (midYear / duration) * trackW,
-      y + 21.5,
+      y + 22,
       { align: 'center' },
     );
   }
   doc.text(
     `Thn ${duration} (${state.general.baseYear + duration})`,
     trackX + trackW,
-    y + 21.5,
+    y + 22,
     { align: 'right' },
   );
+}
+
+function drawOperationalBepCard(
+  doc: jsPDF,
+  state: ProjectState,
+  bepReport: BreakEvenAndSwitchingReport,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  const g = state.general;
+  drawCard(doc, x, y, w, h, { radius: 3, topAccent: COLORS.cyan });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...COLORS.ink);
+  doc.text('Target BEP Operasional', x + 3.5, y + 6);
+
+  const mosPct = bepReport.avgMarginOfSafetyEbitdaPct;
+  const mosPositive = mosPct !== null && mosPct >= 0;
+  const mosBadge = mosPct !== null ? `MoS ${formatPdfPercent(mosPct, 1)}` : 'MoS -';
+  const mosPillBg =
+    mosPct === null ? COLORS.track : mosPositive ? COLORS.emeraldLight : COLORS.roseLight;
+  const mosPillTxt =
+    mosPct === null ? COLORS.inkMuted : mosPositive ? COLORS.emeraldDark : COLORS.roseDark;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.4);
+  const pillW = doc.getTextWidth(mosBadge) + 3.6;
+  drawPill(doc, x + w - 3.5 - pillW, y + 2.8, mosBadge, mosPillBg, mosPillTxt, {
+    fontSize: 5.4,
+    padX: 1.8,
+    h: 4.1,
+  });
+
+  // Row 1: BEP Kas (EBITDA = 0)
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.1);
+  doc.setTextColor(...COLORS.inkSub);
+  doc.text('BEP Kas (EBITDA=0)', x + 3.5, y + 11.4);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(...COLORS.emeraldDark);
+  const bepKasStr =
+    bepReport.avgBepEbitdaRevenue !== null
+      ? `${formatPdfMoney(bepReport.avgBepEbitdaRevenue, g, { compact: true })}/thn`
+      : '-';
+  doc.text(truncateTextToWidth(doc, bepKasStr, 30), x + w - 3.5, y + 11.4, { align: 'right' });
+
+  doc.setDrawColor(...COLORS.borderSoft);
+  doc.setLineWidth(0.2);
+  doc.line(x + 3.5, y + 12.8, x + w - 3.5, y + 12.8);
+
+  // Row 2: BEP Laba Usaha (EBIT = 0)
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.1);
+  doc.setTextColor(...COLORS.inkSub);
+  doc.text('BEP Laba (EBIT=0)', x + 3.5, y + 16.2);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(...COLORS.ink);
+  const bepEbitStr =
+    bepReport.avgBepEbitRevenue !== null
+      ? `${formatPdfMoney(bepReport.avgBepEbitRevenue, g, { compact: true })}/thn`
+      : '-';
+  doc.text(truncateTextToWidth(doc, bepEbitStr, 30), x + w - 3.5, y + 16.2, { align: 'right' });
+
+  // Bottom highlight strip (Unit BEP if unit_price mode, else Average Planned Revenue)
+  doc.setFillColor(...COLORS.blueLight);
+  doc.roundedRect(x + 3.5, y + 18.4, w - 7, 5.1, 1.2, 1.2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.6);
+  doc.setTextColor(...COLORS.blue);
+
+  const us = bepReport.unitSummary;
+  const bottomStripText =
+    us && us.bepEbitdaVolume !== null
+      ? `Target Unit: ${Math.ceil(us.bepEbitdaVolume).toLocaleString('id-ID')} ${us.unitLabel}/${us.frequencyLabel} (Rencana ${Math.round(us.plannedYear1Volume).toLocaleString('id-ID')})`
+      : `Rencana Omzet: ${formatPdfMoney(bepReport.avgProjectedRevenue, g, { compact: true })}/thn`;
+
+  doc.text(truncateTextToWidth(doc, bottomStripText, w - 11), x + 5.2, y + 21.8);
 }
 
 function drawDonutChartVector(
@@ -764,49 +853,49 @@ function drawDriverDonutCard(
 
   const totalAmount = drivers.reduce((s, d) => s + d.amount, 0);
   const cx = x + w / 2;
-  const cy = y + 21.5;
+  const cy = y + 20.5;
   drawDonutChartVector(
     doc,
     cx,
     cy,
-    10.5,
-    6,
+    9.8,
+    5.5,
     grouped.map((g) => ({ sharePct: g.sharePct, color: g.color })),
     drivers.length > 0 ? `${drivers.length} Item` : '0',
     drivers.length > 0 ? formatPdfMoney(totalAmount, general, { compact: true }) : 'Kosong',
   );
 
   // Legend rows at bottom half
-  let rowY = y + 36.2;
+  let rowY = y + 33.8;
   if (grouped.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.8);
     doc.setTextColor(...COLORS.inkMuted);
-    doc.text('Belum ada komponen tercatat.', x + w / 2, y + 46, { align: 'center' });
+    doc.text('Belum ada komponen tercatat.', x + w / 2, y + 44, { align: 'center' });
     return;
   }
 
   grouped.forEach((item) => {
     doc.setFillColor(...item.color);
-    doc.roundedRect(x + 4, rowY - 2.2, 2.3, 2.3, 0.5, 0.5, 'F');
+    doc.roundedRect(x + 4, rowY - 2.1, 2.2, 2.2, 0.5, 0.5, 'F');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.1);
+    doc.setFontSize(6);
     doc.setTextColor(...COLORS.ink);
     const pctText = `${item.sharePct.toFixed(0)}%`;
     doc.text(pctText, x + w - 4, rowY, { align: 'right' });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6);
+    doc.setFontSize(5.9);
     doc.setTextColor(...COLORS.inkSub);
     const label = truncateTextToWidth(doc, item.name, w - 18);
-    doc.text(label, x + 7.6, rowY);
+    doc.text(label, x + 7.4, rowY);
 
-    doc.setFontSize(5.5);
+    doc.setFontSize(5.4);
     doc.setTextColor(...COLORS.inkMuted);
-    doc.text(formatPdfMoney(item.amount, general, { compact: true }), x + 7.6, rowY + 2.8);
+    doc.text(formatPdfMoney(item.amount, general, { compact: true }), x + 7.4, rowY + 2.6);
 
-    rowY += 6.4;
+    rowY += 5.9;
   });
 }
 
@@ -934,6 +1023,161 @@ function buildAutoWatchpoints(
   return list;
 }
 
+function formatSwitchingHeadline(sw: SwitchingValueItem | undefined): string {
+  if (!sw || sw.status === 'not_applicable') return 'N/A';
+  if (sw.status === 'never_feasible') return 'Di luar uji';
+  if (sw.status === 'always_feasible') {
+    if (sw.key === 'revenue') return '-100,0%';
+    if (sw.key === 'wacc') return '> 300,0%';
+    return '> +400,0%';
+  }
+  if (sw.key === 'wacc' && sw.thresholdValuePct !== null) {
+    return formatPdfPercent(sw.thresholdValuePct, 1);
+  }
+  if (sw.deltaPct !== null) {
+    return `${sw.deltaPct >= 0 ? '+' : ''}${formatPdfPercent(sw.deltaPct, 1)}`;
+  }
+  return '-';
+}
+
+function isSwitchingSafe(sw: SwitchingValueItem | undefined): boolean {
+  if (!sw || sw.status === 'not_applicable') return false;
+  if (sw.status === 'always_feasible') return true;
+  if (sw.status !== 'found' || sw.deltaPct === null) return false;
+  return sw.key === 'revenue' ? sw.deltaPct < 0 : sw.deltaPct > 0;
+}
+
+function drawSafetyThresholdCard(
+  doc: jsPDF,
+  state: ProjectState,
+  result: FeasibilityResult,
+  bepReport: BreakEvenAndSwitchingReport,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  const g = state.general;
+  drawCard(doc, x, y, w, h, {
+    radius: 2.8,
+    topAccent: result.overallFeasible ? COLORS.emeraldBright : COLORS.amberBright,
+  });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...COLORS.ink);
+  doc.text('Batas Aman Proyek (Switching Value NPV = 0 & Margin of Safety)', x + 4.5, y + 5.4);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(5.7);
+  doc.setTextColor(...COLORS.inkMuted);
+  doc.text('Toleransi deviasi asumsi sebelum NPV turun ke Rp 0', x + w - 4.5, y + 5.4, {
+    align: 'right',
+  });
+
+  const swRev = bepReport.switchingValues.find((s) => s.key === 'revenue');
+  const swWacc = bepReport.switchingValues.find((s) => s.key === 'wacc');
+  const swOpex = bepReport.switchingValues.find((s) => s.key === 'opex');
+  const swCapex = bepReport.switchingValues.find((s) => s.key === 'capex');
+
+  const revSafe = isSwitchingSafe(swRev);
+  const waccSafe = isSwitchingSafe(swWacc);
+  const useCapexMain = swOpex?.status === 'not_applicable' && swCapex && swCapex.status !== 'not_applicable';
+  const costMain = useCapexMain ? swCapex : swOpex;
+  const costSafe = isSwitchingSafe(costMain);
+
+  const mosKas = bepReport.avgMarginOfSafetyEbitdaPct;
+  const mosKasSafe = mosKas !== null && mosKas >= 0;
+
+  const revSub =
+    swRev?.status === 'always_feasible'
+      ? 'NPV > 0 walau omzet -100%'
+      : swRev?.status === 'never_feasible'
+        ? 'Perlu naik > +400%'
+        : swRev?.deltaPct !== null && swRev?.deltaPct !== undefined
+          ? swRev.deltaPct < 0
+            ? `Aman turun s.d. ${Math.abs(swRev.deltaPct).toFixed(1).replace('.', ',')}%`
+            : `Perlu naik min +${swRev.deltaPct.toFixed(1).replace('.', ',')}%`
+          : '-';
+
+  const waccSub =
+    swWacc?.status === 'found' && swWacc.deltaPct !== null
+      ? swWacc.deltaPct >= 0
+        ? `Ruang aman +${swWacc.deltaPct.toFixed(1).replace('.', ',')}% vs ${formatPdfPercent(g.discountRate, 1)}`
+        : `Perlu WACC <= ${formatPdfPercent(swWacc.thresholdValuePct, 1)}`
+      : `Basis WACC saat ini ${formatPdfPercent(g.discountRate, 1)}`;
+
+  const costSub = useCapexMain
+    ? 'Tidak ada OpEx tetap'
+    : swCapex && swCapex.status !== 'not_applicable'
+      ? `Batas CapEx: ${formatSwitchingHeadline(swCapex)}`
+      : 'Batas sebelum NPV = Rp 0';
+
+  const boxes = [
+    {
+      label: 'Toleransi Pendapatan',
+      val: formatSwitchingHeadline(swRev),
+      sub: revSub,
+      accent: revSafe ? COLORS.emeraldDark : COLORS.roseDark,
+      bg: revSafe ? COLORS.emeraldLight : COLORS.roseLight,
+    },
+    {
+      label: 'Batas Maksimal WACC',
+      val: formatSwitchingHeadline(swWacc),
+      sub: waccSub,
+      accent: waccSafe ? COLORS.blue : COLORS.roseDark,
+      bg: waccSafe ? COLORS.blueLight : COLORS.roseLight,
+    },
+    {
+      label: useCapexMain ? 'Batas Kenaikan CapEx' : 'Batas Kenaikan Biaya Ops',
+      val: formatSwitchingHeadline(costMain),
+      sub: costSub,
+      accent: costSafe ? COLORS.amber : COLORS.roseDark,
+      bg: costSafe ? COLORS.amberLight : COLORS.roseLight,
+    },
+    {
+      label: 'Margin of Safety (Kas)',
+      val: formatPdfPercent(mosKas, 1),
+      sub: `MoS Laba (EBIT): ${formatPdfPercent(bepReport.avgMarginOfSafetyEbitPct, 1)}`,
+      accent: mosKasSafe ? COLORS.purple : COLORS.roseDark,
+      bg: mosKasSafe ? COLORS.purpleLight : COLORS.roseLight,
+    },
+  ];
+
+  const gap = 2.4;
+  const boxW = (w - 9 - gap * 3) / 4;
+  const boxY = y + 7.8;
+  const boxH = h - 9.8;
+
+  boxes.forEach((b, idx) => {
+    const bx = x + 4.5 + idx * (boxW + gap);
+    drawCard(doc, bx, boxY, boxW, boxH, { radius: 2, border: COLORS.borderSoft });
+
+    doc.setFillColor(...b.bg);
+    doc.roundedRect(bx + 2, boxY + 1.8, boxW - 4, 3.6, 0.8, 0.8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.3);
+    doc.setTextColor(...b.accent);
+    doc.text(truncateTextToWidth(doc, b.label, boxW - 5), bx + boxW / 2, boxY + 4.3, {
+      align: 'center',
+    });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.4);
+    doc.setTextColor(...COLORS.ink);
+    doc.text(truncateTextToWidth(doc, b.val, boxW - 4), bx + boxW / 2, boxY + 10.3, {
+      align: 'center',
+    });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.1);
+    doc.setTextColor(...COLORS.inkMuted);
+    doc.text(truncateTextToWidth(doc, b.sub, boxW - 4), bx + boxW / 2, boxY + 14.5, {
+      align: 'center',
+    });
+  });
+}
+
 export function buildInfographicPdfDocument(
   state: ProjectState,
   result: FeasibilityResult,
@@ -946,6 +1190,7 @@ export function buildInfographicPdfDocument(
 
   const metrics = computeExecutiveMetrics(state, result);
   const ratiosReport = computeAnnualFinancialRatios(state, result);
+  const bepReport = computeBreakEvenAndSwitching(state, result);
   const g = state.general;
   const projectTitle = sanitizePdfText(g.projectName.trim() || 'Proyek Investasi Tanpa Nama');
   const displayCurrency = normalizeCurrencyCode(g.displayCurrency);
@@ -1259,7 +1504,7 @@ export function buildInfographicPdfDocument(
     doc.text(p.val, px + pulseCellW / 2, py + 11.3, { align: 'center' });
   });
 
-  // 4. PAYBACK TIMELINE METER (y = 126..150.5, h = 24.5mm)
+  // 4. PAYBACK TIMELINE METER & TARGET BEP OPERASIONAL (y = 126..151.5, h = 25.5mm)
   drawPaybackTimelineCard(
     doc,
     state,
@@ -1268,17 +1513,26 @@ export function buildInfographicPdfDocument(
     metrics.remainingProductiveYears,
     MARGIN_X,
     126,
-    CONTENT_W,
-    24.5,
+    conclLeftW,
+    25.5,
+  );
+  drawOperationalBepCard(
+    doc,
+    state,
+    bepReport,
+    MARGIN_X + conclLeftW + 3,
+    126,
+    conclRightW,
+    25.5,
   );
 
-  // 5. TWO VECTOR CHARTS SIDE-BY-SIDE (y = 153..218, h = 65mm)
+  // 5. TWO VECTOR CHARTS SIDE-BY-SIDE (y = 154..218, h = 64mm)
   const chartW = (CONTENT_W - 3) / 2;
-  drawRevenueVsCostChart(doc, state, result, MARGIN_X, 153, chartW, 65);
-  drawCumulativeCurveChart(doc, state, result, MARGIN_X + chartW + 3, 153, chartW, 65);
+  drawRevenueVsCostChart(doc, state, result, MARGIN_X, 154, chartW, 64);
+  drawCumulativeCurveChart(doc, state, result, MARGIN_X + chartW + 3, 154, chartW, 64);
 
-  // 6. AKUMULASI NOMINAL & PROPORSI KEUANGAN (y = 221..275, h = 54mm)
-  const summaryY = 221;
+  // 6. AKUMULASI NOMINAL & PROPORSI KEUANGAN (y = 220.5..274.5, h = 54mm)
+  const summaryY = 220.5;
   const summaryH = 54;
   drawCard(doc, MARGIN_X, summaryY, CONTENT_W, summaryH, { radius: 3 });
   doc.setFont('helvetica', 'bold');
@@ -1398,9 +1652,9 @@ export function buildInfographicPdfDocument(
     { fontSize: 6.4, padX: 3.5, h: 4.8 },
   );
 
-  // 2. THREE VECTOR DONUT CARDS (y = 35..98, h = 63mm)
-  const donutY = 35;
-  const donutH = 63;
+  // 2. THREE VECTOR DONUT CARDS (y = 34.5..93.5, h = 59mm)
+  const donutY = 34.5;
+  const donutH = 59;
   const donutGap = 3;
   const donutW = (CONTENT_W - donutGap * 2) / 3;
 
@@ -1441,23 +1695,23 @@ export function buildInfographicPdfDocument(
     donutH,
   );
 
-  // 3. ANALISA 3 SKENARIO (y = 100.5..155, h = 54.5mm)
-  const scenY = 100.5;
-  const scenH = 54.5;
+  // 3. ANALISA 3 SKENARIO (y = 95.5..146.5, h = 51mm)
+  const scenY = 95.5;
+  const scenH = 51;
   drawCard(doc, MARGIN_X, scenY, CONTENT_W, scenH, { radius: 3 });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Simulasi 3 Skenario (Uji Ketahanan Bisnis)', MARGIN_X + 4.5, scenY + 5.5);
+  doc.text('Simulasi 3 Skenario (Uji Ketahanan Bisnis)', MARGIN_X + 4.5, scenY + 5.2);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.3);
+  doc.setFontSize(6.1);
   doc.setTextColor(...COLORS.inkMuted);
   doc.text(
     'Dampak perubahan pendapatan & biaya terhadap kelayakan finansial proyek',
     MARGIN_X + 4.5,
-    scenY + 9.2,
+    scenY + 8.7,
   );
 
   drawScenarioNpvMiniChart(
@@ -1465,16 +1719,16 @@ export function buildInfographicPdfDocument(
     state,
     metrics.scenarios,
     MARGIN_X + 4.5,
-    scenY + 11.5,
+    scenY + 10.8,
     63,
-    40.5,
+    38,
   );
 
   // 3 Scenario comparison cards on right
   const scenCardsX = MARGIN_X + 71;
   const scenCardW = (CONTENT_W - 75.5 - 4) / 3;
-  const scenCardH = 40.5;
-  const scenCardTop = scenY + 11.5;
+  const scenCardH = 38;
+  const scenCardTop = scenY + 10.8;
 
   metrics.scenarios.forEach(({ config, result: sRes }, idx) => {
     const sx = scenCardsX + idx * (scenCardW + 2);
@@ -1491,29 +1745,29 @@ export function buildInfographicPdfDocument(
     });
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.8);
+    doc.setFontSize(7.5);
     doc.setTextColor(...COLORS.ink);
-    doc.text(config.label, sx + 3, scenCardTop + 6);
+    doc.text(config.label, sx + 3, scenCardTop + 5.6);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.3);
+    doc.setFontSize(5.2);
     doc.setTextColor(...COLORS.inkMuted);
     const revSign = config.revenueDeltaPct >= 0 ? '+' : '';
     const opSign = config.opexDeltaPct >= 0 ? '+' : '';
     doc.text(
       `Rev ${revSign}${config.revenueDeltaPct}% | Cost ${opSign}${config.opexDeltaPct}%`,
       sx + 3,
-      scenCardTop + 9.4,
+      scenCardTop + 8.9,
     );
 
     drawPill(
       doc,
       sx + 3,
-      scenCardTop + 11.3,
+      scenCardTop + 10.7,
       sRes.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK',
       sRes.overallFeasible ? COLORS.emeraldLight : COLORS.roseLight,
       sRes.overallFeasible ? COLORS.emeraldDark : COLORS.roseDark,
-      { fontSize: 5.3, padX: 2, h: 3.6 },
+      { fontSize: 5.1, padX: 1.9, h: 3.4 },
     );
 
     const rows: Array<{ k: string; v: string }> = [
@@ -1522,15 +1776,15 @@ export function buildInfographicPdfDocument(
       { k: 'Payback', v: sanitizePdfText(sRes.simplePayback.formatted) },
       { k: 'PI', v: formatPdfIndex(sRes.pi, 2) },
     ];
-    let ry = scenCardTop + 19.2;
+    let ry = scenCardTop + 18.2;
     rows.forEach((r) => {
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(5.9);
+      doc.setFontSize(5.7);
       doc.setTextColor(...COLORS.inkMuted);
       doc.text(r.k, sx + 3, ry);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.2);
+      doc.setFontSize(6);
       doc.setTextColor(...COLORS.ink);
       doc.text(truncateTextToWidth(doc, r.v, scenCardW - 14), sx + scenCardW - 3, ry, {
         align: 'right',
@@ -1538,23 +1792,23 @@ export function buildInfographicPdfDocument(
 
       doc.setDrawColor(...COLORS.borderSoft);
       doc.setLineWidth(0.2);
-      doc.line(sx + 3, ry + 1.5, sx + scenCardW - 3, ry + 1.5);
-      ry += 5.4;
+      doc.line(sx + 3, ry + 1.4, sx + scenCardW - 3, ry + 1.4);
+      ry += 4.9;
     });
   });
 
-  // 3.5 RINGKASAN RASIO KEUANGAN TAHUNAN (y = 157.5..189, h = 31.5mm)
-  const ratioY = 157.5;
-  const ratioH = 31.5;
+  // 3.5 RINGKASAN RASIO KEUANGAN TAHUNAN (y = 148.5..177, h = 28.5mm)
+  const ratioY = 148.5;
+  const ratioH = 28.5;
   drawCard(doc, MARGIN_X, ratioY, CONTENT_W, ratioH, {
     radius: 2.8,
     topAccent: COLORS.cyan,
   });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.3);
+  doc.setFontSize(8);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Rasio Keuangan Tahunan (Rata-rata Operasional)', MARGIN_X + 4.5, ratioY + 6);
+  doc.text('Rasio Keuangan Tahunan (Rata-rata Operasional)', MARGIN_X + 4.5, ratioY + 5.4);
 
   const bestYrLabel = ratiosReport.summary.bestMarginYear
     ? `Margin Terbaik: Thn ${ratiosReport.summary.bestMarginYear.yearIndex} (${formatPdfPercent(ratiosReport.summary.bestMarginYear.netMarginPct, 1)})`
@@ -1565,7 +1819,7 @@ export function buildInfographicPdfDocument(
       ? `Tren Net Margin: ${trendVal >= 0 ? '+' : ''}${formatPdfPercent(trendVal, 1)}`
       : '';
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6);
+  doc.setFontSize(5.8);
   doc.setTextColor(...COLORS.inkMuted);
   doc.text(
     truncateTextToWidth(
@@ -1574,7 +1828,7 @@ export function buildInfographicPdfDocument(
       98,
     ),
     MARGIN_X + CONTENT_W - 4.5,
-    ratioY + 6,
+    ratioY + 5.4,
     { align: 'right' },
   );
 
@@ -1621,45 +1875,48 @@ export function buildInfographicPdfDocument(
   ];
   const rBoxGap = 2.4;
   const rBoxW = (CONTENT_W - 9 - rBoxGap * 4) / 5;
-  const rBoxY = ratioY + 9.5;
-  const rBoxH = 19;
+  const rBoxY = ratioY + 8.2;
+  const rBoxH = 17.8;
 
   ratioBoxes.forEach((rb, idx) => {
     const bx = MARGIN_X + 4.5 + idx * (rBoxW + rBoxGap);
     drawCard(doc, bx, rBoxY, rBoxW, rBoxH, { radius: 2, border: COLORS.borderSoft });
 
     doc.setFillColor(...rb.bg);
-    doc.roundedRect(bx + 2, rBoxY + 2, rBoxW - 4, 3.8, 0.8, 0.8, 'F');
+    doc.roundedRect(bx + 2, rBoxY + 1.8, rBoxW - 4, 3.6, 0.8, 0.8, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.4);
+    doc.setFontSize(5.3);
     doc.setTextColor(...rb.accent);
-    doc.text(rb.label, bx + rBoxW / 2, rBoxY + 4.7, { align: 'center' });
+    doc.text(rb.label, bx + rBoxW / 2, rBoxY + 4.4, { align: 'center' });
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.6);
     doc.setTextColor(...COLORS.ink);
-    doc.text(rb.val, bx + rBoxW / 2, rBoxY + 11.4, { align: 'center' });
+    doc.text(rb.val, bx + rBoxW / 2, rBoxY + 10.6, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.2);
+    doc.setFontSize(5.1);
     doc.setTextColor(...COLORS.inkMuted);
-    doc.text(truncateTextToWidth(doc, rb.sub, rBoxW - 4), bx + rBoxW / 2, rBoxY + 16.2, {
+    doc.text(truncateTextToWidth(doc, rb.sub, rBoxW - 4), bx + rBoxW / 2, rBoxY + 15.1, {
       align: 'center',
     });
   });
 
-  // 4. PROFIL BISNIS & MATRIKS RISIKO (y = 191.5..279, h = 87.5mm)
-  const bottomY = 191.5;
-  const bottomH = 87.5;
+  // 3.75 KARTU BATAS AMAN PROYEK: SWITCHING VALUE & MARGIN OF SAFETY (y = 179..205.5, h = 26.5mm)
+  drawSafetyThresholdCard(doc, state, result, bepReport, MARGIN_X, 179, CONTENT_W, 26.5);
+
+  // 4. PROFIL BISNIS & MATRIKS RISIKO (y = 207.5..281.5, h = 74mm)
+  const bottomY = 207.5;
+  const bottomH = 74;
   const leftNoteW = 86;
   const rightRiskW = CONTENT_W - leftNoteW - 3;
 
   // Left: Profil Bisnis & Asumsi Strategis
   drawCard(doc, MARGIN_X, bottomY, leftNoteW, bottomH, { radius: 3 });
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.3);
+  doc.setFontSize(8);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Profil Bisnis & Asumsi Kunci', MARGIN_X + 4.5, bottomY + 6);
+  doc.text('Profil Bisnis & Asumsi Kunci', MARGIN_X + 4.5, bottomY + 5.6);
 
   const lcfLabel = g.enableLossCarryForward ? 'Aktif (Kompensasi Rugi Fiskal)' : 'Nonaktif';
   const wcLabel = g.returnWorkingCapital ? 'Dikembalikan di akhir proyek' : 'Tidak dikembalikan';
@@ -1673,7 +1930,7 @@ export function buildInfographicPdfDocument(
       body:
         state.notes?.businessAssumptions?.trim() ||
         `Proyek ${projectTitle} dirancang dengan durasi ${g.duration} tahun, total belanja modal ${formatPdfMoney(result.totalInvestmentNominal, g, { compact: true })}, dan estimasi pendapatan ${formatPdfMoney(result.totalRevenueNominal, g, { compact: true })}.`,
-      maxLines: 3,
+      maxLines: 2,
     },
     {
       label: 'Target Pasar & Posisi Bisnis',
@@ -1694,19 +1951,19 @@ export function buildInfographicPdfDocument(
     },
   ];
 
-  let ny = bottomY + 11.8;
+  let ny = bottomY + 10.5;
   noteSections.forEach((sec) => {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.3);
+    doc.setFontSize(6.1);
     doc.setTextColor(...COLORS.blue);
     doc.text(sec.label, MARGIN_X + 4.5, ny);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.1);
+    doc.setFontSize(5.9);
     doc.setTextColor(...COLORS.inkSub);
     const lines = wrapClampedLines(doc, sec.body, leftNoteW - 9, sec.maxLines);
-    doc.text(lines, MARGIN_X + 4.5, ny + 3.5);
-    ny += 4.4 + lines.length * 2.9 + 2.6;
+    doc.text(lines, MARGIN_X + 4.5, ny + 3.2);
+    ny += 3.9 + lines.length * 2.7 + 2.0;
   });
 
   // Right: Matriks Risiko & Mitigasi
@@ -1714,9 +1971,9 @@ export function buildInfographicPdfDocument(
   drawCard(doc, rx, bottomY, rightRiskW, bottomH, { radius: 3 });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.3);
+  doc.setFontSize(8);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Peta Risiko & Strategi Mitigasi', rx + 4.5, bottomY + 6);
+  doc.text('Peta Risiko & Strategi Mitigasi', rx + 4.5, bottomY + 5.6);
 
   const userRisks = state.notes?.risks ?? [];
   const severityOrder: Record<RiskLevel, number> = { Tinggi: 0, Sedang: 1, Rendah: 2 };
@@ -1746,35 +2003,35 @@ export function buildInfographicPdfDocument(
 
   // Risk severity count pills
   let rpx = rx + 4.5;
-  rpx += drawPill(doc, rpx, bottomY + 8.8, `Tinggi: ${countHigh}`, COLORS.roseLight, COLORS.roseDark, {
-    fontSize: 5.8,
-    padX: 2.3,
-    h: 4.2,
-  }) + 2.3;
-  rpx += drawPill(doc, rpx, bottomY + 8.8, `Sedang: ${countMed}`, COLORS.amberLight, COLORS.amber, {
-    fontSize: 5.8,
-    padX: 2.3,
-    h: 4.2,
-  }) + 2.3;
-  drawPill(doc, rpx, bottomY + 8.8, `Rendah: ${countLow}`, COLORS.emeraldLight, COLORS.emeraldDark, {
-    fontSize: 5.8,
-    padX: 2.3,
-    h: 4.2,
+  rpx += drawPill(doc, rpx, bottomY + 8.1, `Tinggi: ${countHigh}`, COLORS.roseLight, COLORS.roseDark, {
+    fontSize: 5.5,
+    padX: 2.1,
+    h: 3.9,
+  }) + 2;
+  rpx += drawPill(doc, rpx, bottomY + 8.1, `Sedang: ${countMed}`, COLORS.amberLight, COLORS.amber, {
+    fontSize: 5.5,
+    padX: 2.1,
+    h: 3.9,
+  }) + 2;
+  drawPill(doc, rpx, bottomY + 8.1, `Rendah: ${countLow}`, COLORS.emeraldLight, COLORS.emeraldDark, {
+    fontSize: 5.5,
+    padX: 2.1,
+    h: 3.9,
   });
 
   if (userRisks.length === 0) {
     doc.setFont('helvetica', 'italic');
-    doc.setFontSize(5.5);
+    doc.setFontSize(5.3);
     doc.setTextColor(...COLORS.inkMuted);
-    doc.text('(Sorotan otomatis berbasis sensitivitas model)', rx + rightRiskW - 4.5, bottomY + 11.7, {
+    doc.text('(Sorotan otomatis sensitivitas model)', rx + rightRiskW - 4.5, bottomY + 10.8, {
       align: 'right',
     });
   }
 
   // Up to 4 risk cards
   const visibleRisks = sortedRisks.slice(0, 4);
-  let rCardY = bottomY + 15;
-  const rCardH = 15.6;
+  let rCardY = bottomY + 13.7;
+  const rCardH = 13.1;
 
   visibleRisks.forEach((risk) => {
     const levelBg: Rgb =
@@ -1799,40 +2056,40 @@ export function buildInfographicPdfDocument(
     doc.setFillColor(...COLORS.bgCanvas);
     doc.setDrawColor(...COLORS.borderSoft);
     doc.setLineWidth(0.25);
-    doc.roundedRect(rx + 4.5, rCardY, rightRiskW - 9, rCardH, 2, 2, 'FD');
+    doc.roundedRect(rx + 4.5, rCardY, rightRiskW - 9, rCardH, 1.8, 1.8, 'FD');
 
     // Left colored stripe
     doc.setFillColor(...stripe);
-    doc.roundedRect(rx + 4.5, rCardY, 1.8, rCardH, 0.9, 0.9, 'F');
+    doc.roundedRect(rx + 4.5, rCardY, 1.7, rCardH, 0.8, 0.8, 'F');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.7);
+    doc.setFontSize(6.4);
     doc.setTextColor(...COLORS.ink);
-    doc.text(truncateTextToWidth(doc, risk.title, rightRiskW - 34), rx + 8.5, rCardY + 4.5);
+    doc.text(truncateTextToWidth(doc, risk.title, rightRiskW - 34), rx + 8.2, rCardY + 4.1);
 
-    drawPill(doc, rx + rightRiskW - 22.5, rCardY + 1.5, risk.level.toUpperCase(), levelBg, levelTxt, {
-      fontSize: 5.1,
-      padX: 2,
-      h: 3.7,
+    drawPill(doc, rx + rightRiskW - 22.5, rCardY + 1.3, risk.level.toUpperCase(), levelBg, levelTxt, {
+      fontSize: 4.9,
+      padX: 1.9,
+      h: 3.4,
     });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.9);
+    doc.setFontSize(5.6);
     doc.setTextColor(...COLORS.inkSub);
     const mitLines = wrapClampedLines(doc, `Mitigasi: ${risk.mitigation}`, rightRiskW - 15, 2);
-    doc.text(mitLines, rx + 8.5, rCardY + 8.5);
+    doc.text(mitLines, rx + 8.2, rCardY + 7.6);
 
-    rCardY += rCardH + 1.5;
+    rCardY += rCardH + 1.1;
   });
 
   if (sortedRisks.length > 4) {
     doc.setFont('helvetica', 'italic');
-    doc.setFontSize(5.6);
+    doc.setFontSize(5.4);
     doc.setTextColor(...COLORS.inkMuted);
     doc.text(
       `+ ${sortedRisks.length - 4} risiko lainnya terdokumentasi di Laporan PDF lengkap.`,
       rx + 4.5,
-      bottomY + bottomH - 2.6,
+      bottomY + bottomH - 1.9,
     );
   }
 

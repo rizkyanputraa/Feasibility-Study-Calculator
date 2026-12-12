@@ -930,6 +930,57 @@ async function assertWorkbookMatchesFeasibility(state: ProjectState, label: stri
       `${label}: CashFlow t=${t} NCF mismatch (${excelNcf} vs ${cf.netCashFlow})`,
     );
   });
+
+  // Verify Sheet 1 Section E: Audit Konsistensi & Integritas Model all evaluate to OK
+  const auditTotalRow = findSummaryRow('STATUS AUDIT MODEL KESELURUHAN');
+  const auditOverall = String(evalCell(summarySheet, auditTotalRow, 3));
+  assert.equal(auditOverall, 'SEMUA LULUS (5/5 OK)', `${label}: Model audit overall mismatch`);
+  const auditDiffSum = Number(evalCell(summarySheet, auditTotalRow, 1));
+  assert.ok(auditDiffSum <= 1, `${label}: Model audit diff sum unexpectedly high: ${auditDiffSum}`);
+
+  // Verify Sheet 6: WACC matrix, BEP & Margin of Safety, Switching Value, and Tornado sections exist and evaluate cleanly
+  const scenSheet = '6. Skenario & Sensitivitas';
+  const scenWs = wb.Sheets[scenSheet];
+  const scenRng = XLSX.utils.decode_range(scenWs['!ref']!);
+  const scenLabels: string[] = [];
+  for (let r = scenRng.s.r; r <= scenRng.e.r; r++) {
+    const v = scenWs[XLSX.utils.encode_cell({ r, c: 0 })]?.v;
+    if (typeof v === 'string') scenLabels.push(v);
+  }
+  assert.ok(
+    scenLabels.some((s) => s.startsWith('C. Matriks Sensitivitas NPV 2D (Perubahan Pendapatan vs Tingkat Diskonto')),
+    `${label}: Missing Sheet 6 Rev vs WACC matrix`,
+  );
+  assert.ok(
+    scenLabels.some((s) => s.startsWith('D. Analisis Titik Impas (BEP)')),
+    `${label}: Missing Sheet 6 BEP & MoS section`,
+  );
+  assert.ok(
+    scenLabels.some((s) => s.startsWith('E. Batas Aman Kelayakan (Switching Value')),
+    `${label}: Missing Sheet 6 Switching Value section`,
+  );
+  assert.ok(
+    scenLabels.some((s) => s.startsWith('F. Peringkat Driver Sensitivitas NPV (Diagram Tornado')),
+    `${label}: Missing Sheet 6 Tornado section`,
+  );
+
+  const bepReport = computeBreakEvenAndSwitching(state, result);
+  let bepAvgRow = -1;
+  for (let r = scenRng.s.r; r <= scenRng.e.r; r++) {
+    const v = scenWs[XLSX.utils.encode_cell({ r, c: 0 })]?.v;
+    if (typeof v === 'string' && v.startsWith(`RATA-RATA (${state.general.duration} THN)`)) {
+      bepAvgRow = r;
+      break;
+    }
+  }
+  assert.ok(bepAvgRow >= 0, `${label}: Missing BEP average row on Sheet 6`);
+  if (bepReport.avgBepEbitdaRevenue !== null) {
+    const excelAvgBepKas = Number(evalCell(scenSheet, bepAvgRow, 4));
+    assert.ok(
+      Math.abs(excelAvgBepKas - bepReport.avgBepEbitdaRevenue) < 1,
+      `${label}: Sheet 6 avg BEP Kas mismatch (${excelAvgBepKas} vs ${bepReport.avgBepEbitdaRevenue})`,
+    );
+  }
 }
 
 test('Excel workbook formulas match calculateFeasibility across samples, unit pricing, loss carry-forward, and edge cases', async () => {
@@ -1553,6 +1604,27 @@ test('buildInfographicPdfDocument generates a valid 2-page PDF across standard, 
   assert.equal(lossDoc.getNumberOfPages(), 2);
   const lossBytes = new Uint8Array(lossDoc.output('arraybuffer'));
   assert.equal(new TextDecoder('ascii').decode(lossBytes.slice(0, 5)), '%PDF-');
+
+  // Unit-price mode + long risk list edge case
+  const unitInfoProject: ProjectState = {
+    ...sample,
+    revenues: [
+      {
+        ...sample.revenues[0],
+        inputMode: 'unit_price',
+        unitLabel: 'cup',
+        unitPrice: 28_000,
+        unitFrequency: 'daily',
+        yearlyVolumes: [120, 130, 140, 150, 160],
+      },
+      ...sample.revenues.slice(1),
+    ],
+  };
+  const unitInfoResult = calculateFeasibility(unitInfoProject);
+  const unitInfoDoc = buildInfographicPdfDocument(unitInfoProject, unitInfoResult);
+  assert.equal(unitInfoDoc.getNumberOfPages(), 2);
+  const unitInfoBytes = new Uint8Array(unitInfoDoc.output('arraybuffer'));
+  assert.equal(new TextDecoder('ascii').decode(unitInfoBytes.slice(0, 5)), '%PDF-');
 });
 
 import {

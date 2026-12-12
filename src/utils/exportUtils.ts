@@ -20,9 +20,19 @@ import {
 } from './pdfCorporateLogos';
 import {
   CURRENCY_META,
+  FOREIGN_CURRENCIES,
+  isForeignCurrency,
   normalizeCurrencyCode,
   resolveCurrencyRateToIdr,
 } from './currencies';
+import {
+  computeBreakEvenAndSwitching,
+  computeSensitivityMatrix2D,
+  computeTornadoAnalysis,
+  type SensitivityMatrix2D,
+  type SwitchingValueItem,
+  type TornadoDriverItem,
+} from './advancedAnalysis';
 import { computeAnnualFinancialRatios } from './financialRatios';
 import {
   formatDisplayCurrency,
@@ -703,6 +713,24 @@ function formatEscalationSummary(item: OperatingLineItem): string {
   return 'Kustom per tahun';
 }
 
+function sanitizePdfAscii(input: string): string {
+  return input
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2192/g, '->')
+    .replace(/\u2264/g, '<=')
+    .replace(/\u2265/g, '>=')
+    .replace(/\u2248/g, '~')
+    .replace(/\u2713/g, 'LAYAK')
+    .replace(/\u00D7/g, 'x')
+    .replace(/[\u00B7\u2022]/g, '|')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[^\x20-\x7E\n]/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
 function addSectionHeader(doc: jsPDF, title: string, marginX: number, contentWidth: number, y = 14): number {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
@@ -712,6 +740,260 @@ function addSectionHeader(doc: jsPDF, title: string, marginX: number, contentWid
   doc.setLineWidth(0.35);
   doc.line(marginX, y + 2.5, marginX + contentWidth, y + 2.5);
   return y + 7;
+}
+
+function formatSwitchingBadge(item: SwitchingValueItem): string {
+  if (item.status === 'not_applicable') return 'N/A';
+  if (item.status === 'never_feasible') return 'Di luar rentang';
+  if (item.status === 'always_feasible') {
+    if (item.key === 'revenue') return '-100,0%';
+    if (item.key === 'wacc') return '> 300,0%';
+    return '> +400,0%';
+  }
+  if (item.key === 'wacc' && item.thresholdValuePct !== null) {
+    return `Maks ${formatPercent(item.thresholdValuePct, 1)}`;
+  }
+  if (item.deltaPct !== null) {
+    return item.deltaPct >= 0
+      ? `+${formatPercent(item.deltaPct, 1)}`
+      : formatPercent(item.deltaPct, 1);
+  }
+  return '-';
+}
+
+function drawTornadoChart(
+  doc: jsPDF,
+  general: GeneralParams,
+  baseNpv: number,
+  drivers: TornadoDriverItem[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  drawChartCardFrame(
+    doc,
+    x,
+    y,
+    w,
+    h,
+    'Diagram Tornado Sensitivitas NPV (+-20%)',
+    `Peringkat komponen paling berpengaruh terhadap NPV dasar (${formatPdfMoney(baseNpv, general)})`,
+  );
+
+  drawLegendItems(doc, x + w - 4, y + 10.2, [
+    { label: 'Dampak Negatif (NPV Turun)', color: [239, 68, 68] },
+    { label: 'Dampak Positif (NPV Naik)', color: [16, 185, 129] },
+  ]);
+
+  const topDrivers = drivers.slice(0, 7);
+  if (topDrivers.length === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Belum ada variasi komponen bernilai positif untuk Diagram Tornado.', x + 4.5, y + 24);
+    return;
+  }
+
+  let maxAbsDelta = 1;
+  for (const d of topDrivers) {
+    maxAbsDelta = Math.max(maxAbsDelta, Math.abs(d.lowDelta), Math.abs(d.highDelta));
+  }
+
+  const labelW = 68;
+  const valColW = 30;
+  const spreadColW = 30;
+  const barAreaX = x + labelW + valColW + 4;
+  const barAreaW = w - labelW - valColW * 2 - spreadColW - 10;
+  const centerX = barAreaX + barAreaW / 2;
+  const halfBarW = barAreaW / 2 - 1;
+
+  // Center baseline vertical guide
+  const listTopY = y + 15.5;
+  const rowStep = (h - 20) / topDrivers.length;
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.35);
+  doc.setLineDashPattern([1.2, 1], 0);
+  doc.line(centerX, listTopY, centerX, y + h - 4);
+  doc.setLineDashPattern([], 0);
+
+  topDrivers.forEach((driver, idx) => {
+    const rowY = listTopY + idx * rowStep;
+    const midY = rowY + rowStep * 0.48;
+
+    // Subtle row divider
+    if (idx > 0) {
+      doc.setDrawColor(241, 245, 249);
+      doc.setLineWidth(0.2);
+      doc.line(x + 4, rowY - 0.5, x + w - 4, rowY - 0.5);
+    }
+
+    // Driver label
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(15, 23, 42);
+    let nameText = sanitizePdfAscii(`${idx + 1}. ${driver.label}`);
+    while (nameText.length > 5 && doc.getTextWidth(nameText) > labelW - 3) {
+      nameText = `${nameText.slice(0, -4)}...`;
+    }
+    doc.text(nameText, x + 4.5, midY + 1);
+
+    // Low NPV label
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(185, 28, 28);
+    doc.text(formatPdfMoney(driver.lowNpv, general, { compact: true }), barAreaX - 2, midY + 1, {
+      align: 'right',
+    });
+
+    // Track background
+    const barH = Math.min(4.6, rowStep * 0.52);
+    doc.setFillColor(241, 245, 249);
+    doc.roundedRect(barAreaX, midY - barH / 2, barAreaW, barH, 1, 1, 'F');
+
+    // Left (Downside) bar
+    const leftW = Math.max(0.8, Math.min(halfBarW, (Math.abs(driver.lowDelta) / maxAbsDelta) * halfBarW));
+    doc.setFillColor(239, 68, 68);
+    doc.rect(centerX - leftW, midY - barH / 2 + 0.3, leftW, barH - 0.6, 'F');
+
+    // Right (Upside) bar
+    const rightW = Math.max(0.8, Math.min(halfBarW, (Math.abs(driver.highDelta) / maxAbsDelta) * halfBarW));
+    doc.setFillColor(16, 185, 129);
+    doc.rect(centerX, midY - barH / 2 + 0.3, rightW, barH - 0.6, 'F');
+
+    // High NPV label
+    doc.setTextColor(21, 128, 61);
+    doc.text(
+      formatPdfMoney(driver.highNpv, general, { compact: true }),
+      barAreaX + barAreaW + 2,
+      midY + 1,
+    );
+
+    // Spread column
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `Span ${formatPdfMoney(driver.spread, general, { compact: true })}`,
+      x + w - 4.5,
+      midY + 1,
+      { align: 'right' },
+    );
+  });
+}
+
+function drawSensitivityMatrixCard(
+  doc: jsPDF,
+  general: GeneralParams,
+  matrix: SensitivityMatrix2D,
+  title: string,
+  subtitle: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  drawChartCardFrame(doc, x, y, w, h, title, subtitle);
+
+  const gridX = x + 4;
+  const gridY = y + 14.5;
+  const gridW = w - 8;
+  const gridH = h - 19;
+
+  const stubW = 24;
+  const cellW = (gridW - stubW) / matrix.colValues.length;
+  const headerH = 8.5;
+  const cellH = (gridH - headerH) / Math.max(1, matrix.rowValues.length);
+
+  // Corner cell
+  doc.setFillColor(30, 41, 59);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.2);
+  doc.rect(gridX, gridY, stubW, headerH, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('Rev \\ Uji', gridX + stubW / 2, gridY + 5.2, { align: 'center' });
+
+  // Column headers
+  matrix.colValues.forEach((colVal, cIdx) => {
+    const cx = gridX + stubW + cIdx * cellW;
+    doc.setFillColor(30, 41, 59);
+    doc.rect(cx, gridY, cellW, headerH, 'FD');
+    const colText =
+      matrix.mode === 'revenue_vs_opex'
+        ? `OpEx ${colVal > 0 ? `+${colVal}%` : `${colVal}%`}`
+        : `WACC ${colVal.toFixed(1)}%`;
+    doc.setTextColor(255, 255, 255);
+    doc.text(colText, cx + cellW / 2, gridY + 5.2, { align: 'center' });
+  });
+
+  // Matrix rows
+  matrix.cells.forEach((rowCells, rIdx) => {
+    const ry = gridY + headerH + rIdx * cellH;
+    const revDelta = matrix.rowValues[rIdx];
+
+    // Row stub header
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.rect(gridX, ry, stubW, cellH, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.2);
+    doc.setTextColor(51, 65, 85);
+    doc.text(
+      `Rev ${revDelta > 0 ? `+${revDelta}%` : `${revDelta}%`}`,
+      gridX + stubW / 2,
+      ry + cellH / 2 + 1,
+      { align: 'center' },
+    );
+
+    rowCells.forEach((cell, cIdx) => {
+      const cx = gridX + stubW + cIdx * cellW;
+      let fill: [number, number, number] = [254, 242, 242];
+      let textRgb: [number, number, number] = [185, 28, 28];
+      let borderRgb: [number, number, number] = [226, 232, 240];
+      let lineW = 0.2;
+
+      if (cell.isBaseCase) {
+        fill = [219, 234, 254];
+        textRgb = [29, 78, 216];
+        borderRgb = [37, 99, 235];
+        lineW = 0.55;
+      } else if (cell.overallFeasible) {
+        fill = [236, 253, 245];
+        textRgb = [21, 128, 61];
+      } else if (cell.npv > 0) {
+        fill = [255, 251, 235];
+        textRgb = [180, 83, 9];
+      }
+
+      doc.setFillColor(...fill);
+      doc.setDrawColor(...borderRgb);
+      doc.setLineWidth(lineW);
+      doc.rect(cx, ry, cellW, cellH, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.2);
+      doc.setTextColor(...textRgb);
+      doc.text(
+        formatPdfMoney(cell.npv, general, { compact: true }),
+        cx + cellW / 2,
+        ry + cellH * 0.46,
+        { align: 'center' },
+      );
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.4);
+      doc.setTextColor(100, 116, 139);
+      const subStr = cell.isBaseCase
+        ? 'Basis'
+        : cell.irr !== null
+          ? `IRR ${formatPercent(cell.irr, 1)}`
+          : 'IRR -';
+      doc.text(subStr, cx + cellW / 2, ry + cellH * 0.77, { align: 'center' });
+    });
+  });
 }
 
 export function buildPdfDocument(state: ProjectState, result: FeasibilityResult): jsPDF {
@@ -1375,6 +1657,228 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   }
 
   // ==========================================
+  // HALAMAN ANALISIS BEP, MARGIN OF SAFETY & SWITCHING VALUE
+  // ==========================================
+  const bepReport = computeBreakEvenAndSwitching(state, result);
+  doc.addPage();
+  let bepY = addSectionHeader(
+    doc,
+    'Analisis Titik Impas (BEP), Margin of Safety & Switching Value (NPV = 0)',
+    marginX,
+    contentWidth,
+    14,
+  );
+
+  // Top 4-column BEP summary table
+  const bepColW = contentWidth / 4;
+  autoTable(doc, {
+    startY: bepY,
+    margin: { left: marginX, right: marginX },
+    head: [[
+      'Rata-rata Pendapatan / Thn',
+      'BEP Kas Rata-rata (EBITDA = 0)',
+      'BEP Akuntansi Rata-rata (EBIT = 0)',
+      'Margin of Safety (Kas)',
+    ]],
+    body: [[
+      fmtMoney(bepReport.avgProjectedRevenue),
+      bepReport.avgBepEbitdaRevenue !== null ? fmtMoney(bepReport.avgBepEbitdaRevenue) : '-',
+      bepReport.avgBepEbitRevenue !== null ? fmtMoney(bepReport.avgBepEbitRevenue) : '-',
+      bepReport.avgMarginOfSafetyEbitdaPct !== null
+        ? `${formatPercent(bepReport.avgMarginOfSafetyEbitdaPct, 1)} (EBIT MoS: ${
+            bepReport.avgMarginOfSafetyEbitPct !== null
+              ? formatPercent(bepReport.avgMarginOfSafetyEbitPct, 1)
+              : '-'
+          })`
+        : '-',
+    ]],
+    theme: 'grid',
+    headStyles: { fillColor: [14, 165, 233], textColor: [255, 255, 255], fontSize: 7.8, cellPadding: 2.2 },
+    bodyStyles: { fontSize: 8.4, fontStyle: 'bold', textColor: [15, 23, 42], cellPadding: 2.6 },
+    columnStyles: {
+      0: { cellWidth: bepColW },
+      1: { cellWidth: bepColW },
+      2: { cellWidth: bepColW },
+      3: { cellWidth: bepColW },
+    },
+  });
+
+  bepY = getLastAutoTableFinalY(doc, bepY + 18) + 4;
+
+  if (bepReport.unitSummary) {
+    const us = bepReport.unitSummary;
+    const unitBannerText = sanitizePdfAscii(
+      `Titik Impas Berbasis Unit (${us.itemName}): Target Thn 1 = ${Math.round(us.plannedYear1Volume).toLocaleString('id-ID')} ${us.unitLabel}/${us.frequencyLabel} (Harga ${fmtMoney(us.effectiveUnitPriceIdr)}) | BEP Kas = ${
+        us.bepEbitdaVolume !== null
+          ? `${Math.ceil(us.bepEbitdaVolume).toLocaleString('id-ID')} ${us.unitLabel}/${us.frequencyLabel}`
+          : '-'
+      } | BEP Laba Usaha = ${
+        us.bepEbitVolume !== null
+          ? `${Math.ceil(us.bepEbitVolume).toLocaleString('id-ID')} ${us.unitLabel}/${us.frequencyLabel}`
+          : '-'
+      }`,
+    );
+    doc.setFillColor(239, 246, 255);
+    doc.setDrawColor(147, 197, 253);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(marginX, bepY, contentWidth, 8, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(30, 64, 175);
+    doc.text(unitBannerText, marginX + 3.5, bepY + 5.1);
+    bepY += 11.5;
+  } else {
+    bepY += 2;
+  }
+
+  // Switching Values Table (NPV = 0)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+  doc.text('1. Batas Aman Kelayakan (Switching Value pada NPV = Rp 0)', marginX, bepY);
+
+  autoTable(doc, {
+    startY: bepY + 2,
+    margin: { left: marginX, right: marginX },
+    head: [['Variabel Pengujian', 'Basis Saat Ini', 'Ambang Kritis (NPV = 0)', 'Interpretasi Ketahanan']],
+    body: bepReport.switchingValues.map((sw) => [
+      sanitizePdfAscii(sw.label),
+      sanitizePdfAscii(sw.baselineDisplay),
+      sanitizePdfAscii(formatSwitchingBadge(sw)),
+      sanitizePdfAscii(sw.interpretation),
+    ]),
+    theme: 'striped',
+    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 7.8, cellPadding: 2 },
+    bodyStyles: { fontSize: 7.7, textColor: [15, 23, 42], cellPadding: 2 },
+    columnStyles: {
+      0: { cellWidth: 58, fontStyle: 'bold' },
+      1: { cellWidth: 32, halign: 'right' },
+      2: { cellWidth: 42, halign: 'right', fontStyle: 'bold' },
+      3: { cellWidth: contentWidth - 132 },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head' && (data.column.index === 1 || data.column.index === 2)) {
+        data.cell.styles.halign = 'right';
+      }
+      if (data.section === 'body' && data.column.index === 2) {
+        const sw = bepReport.switchingValues[data.row.index];
+        const isSafe =
+          sw &&
+          (sw.status === 'always_feasible' ||
+            (sw.status === 'found' &&
+              sw.deltaPct !== null &&
+              ((sw.key === 'revenue' && sw.deltaPct < 0) || (sw.key !== 'revenue' && sw.deltaPct > 0))));
+        if (sw?.status !== 'not_applicable') {
+          data.cell.styles.textColor = isSafe ? [21, 128, 61] : [185, 28, 28];
+        }
+      }
+    },
+  });
+
+  bepY = getLastAutoTableFinalY(doc, bepY + 32) + 6;
+  if (bepY > 152) {
+    doc.addPage();
+    bepY = 14;
+  }
+
+  // Annual BEP & Margin of Safety Table
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+  doc.text('2. Proyeksi Titik Impas (BEP) & Margin of Safety per Tahun', marginX, bepY);
+
+  autoTable(doc, {
+    startY: bepY + 2,
+    margin: { left: marginX, right: marginX },
+    showHead: 'everyPage',
+    head: [[
+      'Periode',
+      'Pendapatan Rencana',
+      'Biaya Ops Tetap',
+      'BEP Kas (EBITDA=0)',
+      'BEP Laba Usaha (EBIT=0)',
+      'MoS Kas',
+      'MoS Laba Usaha',
+    ]],
+    body: bepReport.yearlyRows.map((row) => [
+      `Thn ${row.yearIndex} (${row.calendarYear})`,
+      fmtMoney(row.projectedRevenue),
+      fmtMoney(row.fixedOpex),
+      row.bepEbitdaRevenue !== null ? fmtMoney(row.bepEbitdaRevenue) : '-',
+      row.bepEbitRevenue !== null ? fmtMoney(row.bepEbitRevenue) : '-',
+      row.marginOfSafetyEbitdaPct !== null ? formatPercent(row.marginOfSafetyEbitdaPct, 1) : '-',
+      row.marginOfSafetyEbitPct !== null ? formatPercent(row.marginOfSafetyEbitPct, 1) : '-',
+    ]),
+    theme: 'grid',
+    headStyles: { fillColor: [37, 99, 235], textColor: [255, 255, 255], fontSize: 7.6, cellPadding: 2, halign: 'right' },
+    bodyStyles: { fontSize: 7.5, textColor: [15, 23, 42], cellPadding: 1.8, halign: 'right' },
+    columnStyles: {
+      0: { cellWidth: 34, halign: 'left', fontStyle: 'bold' },
+      1: { cellWidth: 46 },
+      2: { cellWidth: 43 },
+      3: { cellWidth: 46, fontStyle: 'bold' },
+      4: { cellWidth: 46 },
+      5: { cellWidth: 29, fontStyle: 'bold' },
+      6: { cellWidth: 29 },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head' && data.column.index === 0) {
+        data.cell.styles.halign = 'left';
+      }
+      if (data.section === 'body' && (data.column.index === 5 || data.column.index === 6)) {
+        const raw = String(data.cell.raw ?? '');
+        if (raw.startsWith('-')) {
+          data.cell.styles.textColor = [185, 28, 28];
+        } else if (raw !== '-') {
+          data.cell.styles.textColor = [21, 128, 61];
+        }
+      }
+    },
+  });
+
+  // ==========================================
+  // HALAMAN DIAGRAM TORNADO & MATRIKS SENSITIVITAS 2D
+  // ==========================================
+  const tornadoDrivers = computeTornadoAnalysis(state, 20, result);
+  const matrixRevOpex = computeSensitivityMatrix2D(state, 'revenue_vs_opex');
+  const matrixRevWacc = computeSensitivityMatrix2D(state, 'revenue_vs_wacc');
+
+  doc.addPage();
+  addSectionHeader(
+    doc,
+    'Analisis Sensitivitas Lanjutan: Diagram Tornado & Matriks Kelayakan 2D',
+    marginX,
+    contentWidth,
+    14,
+  );
+
+  drawTornadoChart(doc, g, result.npv, tornadoDrivers, marginX, 20, contentWidth, 74);
+
+  const matrixW = (contentWidth - 6) / 2;
+  drawSensitivityMatrixCard(
+    doc,
+    g,
+    matrixRevOpex,
+    'Matriks 2D: Pendapatan vs Biaya Operasional',
+    'Hijau = Layak (4 kriteria), Kuning = NPV > 0, Merah = NPV <= 0, Biru = Basis',
+    marginX,
+    98,
+    matrixW,
+    98,
+  );
+  drawSensitivityMatrixCard(
+    doc,
+    g,
+    matrixRevWacc,
+    'Matriks 2D: Pendapatan vs Tingkat Diskonto (WACC)',
+    'Uji ketahanan proyek terhadap perubahan omzet dan biaya modal (WACC)',
+    marginX + matrixW + 6,
+    98,
+    matrixW,
+    98,
+  );
+
+  // ==========================================
   // HALAMAN BERIKUTNYA: TABEL PROYEKSI ARUS KAS LENGKAP PER ITEM (TANPA POTONG ANGKA)
   // ==========================================
   const allRows: { label: string; values: string[]; highlight?: 'subtle' | 'strong'; isSubItem?: boolean }[] = [
@@ -1553,6 +2057,140 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
       },
     });
   }
+
+  // ==========================================
+  // HALAMAN TERAKHIR: METODOLOGI, ASUMSI KURS & LEMBAR PENGESAHAN KOMITE
+  // ==========================================
+  doc.addPage();
+  let methY = addSectionHeader(
+    doc,
+    'Metodologi Perhitungan, Asumsi Kurs Valas & Lembar Pengesahan',
+    marginX,
+    contentWidth,
+    14,
+  );
+
+  const usedForeignCurrencies = new Set<string>();
+  if (isForeignCurrency(displayCurrency)) usedForeignCurrencies.add(displayCurrency);
+  state.revenues.forEach((r) => {
+    if (r.currency && isForeignCurrency(r.currency)) usedForeignCurrencies.add(r.currency);
+  });
+  state.investments.forEach((inv) => {
+    if (inv.currency && isForeignCurrency(inv.currency)) usedForeignCurrencies.add(inv.currency);
+  });
+  state.opex.forEach((o) => {
+    if (o.currency && isForeignCurrency(o.currency)) usedForeignCurrencies.add(o.currency);
+  });
+
+  const fxSummaryLines = FOREIGN_CURRENCIES.filter((c) => usedForeignCurrencies.has(c)).map(
+    (code) => `1 ${code} = Rp ${Math.round(resolveCurrencyRateToIdr(code, g)).toLocaleString('id-ID')}`,
+  );
+  const fxPolicyDesc =
+    fxSummaryLines.length > 0
+      ? `${fxSummaryLines.join(' | ')} (Sumber: ${sanitizePdfAscii(g.exchangeRatesSource || 'Kurs Referensi')})`
+      : 'Seluruh pos pendapatan, investasi, dan biaya operasional dihitung dalam Rupiah (IDR).';
+
+  const methodologyRows: string[][] = [
+    [
+      'Metode Evaluasi Investasi',
+      `Discounted Cash Flow (DCF) selama ${g.duration} tahun (${g.baseYear}-${g.baseYear + g.duration}) pada WACC ${formatPercent(g.discountRate, 1)}. Kriteria layak: NPV > 0, IRR > WACC, PI > 1,00x, dan Payback <= ${g.duration} tahun.`,
+    ],
+    [
+      'Penyusutan Aset Tetap (CapEx)',
+      'Metode Garis Lurus (Straight-Line) atas biaya perolehan aset disusutkan dikurangi nilai sisa selama umur ekonomis aset.',
+    ],
+    [
+      'Pajak & Kompensasi Rugi Fiskal',
+      `Tarif PPh Badan ${formatPercent(g.taxRate, 1)} | Kompensasi Rugi Fiskal (Loss Carry-Forward): ${
+        g.enableLossCarryForward ? 'Aktif (rugi tahun sebelumnya mengurangi laba kena pajak)' : 'Nonaktif'
+      }.`,
+    ],
+    [
+      'Modal Kerja & Skema Bagi Hasil',
+      `Modal Kerja Awal: ${fmtMoney(g.initialWorkingCapital)} (${
+        g.returnWorkingCapital ? 'dikembalikan penuh di akhir proyek' : 'tidak dikembalikan'
+      }) | Revenue Sharing: ${
+        g.enableRevenueSharing
+          ? `Aktif (${formatPercent(g.revenueSharingRate ?? 0, 1)} dari pendapatan kotor)`
+          : 'Tidak aktif'
+      }.`,
+    ],
+    ['Asumsi Kurs Valuta Asing', fxPolicyDesc],
+  ];
+
+  autoTable(doc, {
+    startY: methY,
+    margin: { left: marginX, right: marginX },
+    head: [['Aspek Metodologi & Kebijakan', 'Keterangan & Parameter Model yang Diterapkan']],
+    body: methodologyRows,
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 8, cellPadding: 2.2 },
+    bodyStyles: { fontSize: 7.8, textColor: [30, 41, 59], cellPadding: 2.3 },
+    columnStyles: {
+      0: { cellWidth: 68, fontStyle: 'bold', fillColor: [248, 250, 252] },
+      1: { cellWidth: contentWidth - 68 },
+    },
+  });
+
+  methY = getLastAutoTableFinalY(doc, methY + 60) + 10;
+
+  // Approval / Committee Sign-off Block
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Lembar Pengesahan & Persetujuan Komite Investasi', marginX, methY);
+
+  const reportDateStr = new Date().toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`Tanggal Penyusunan Laporan: ${reportDateStr}`, pageWidth - marginX, methY, {
+    align: 'right',
+  });
+
+  const signY = methY + 4;
+  const signGap = 6;
+  const signW = (contentWidth - signGap * 2) / 3;
+  const signH = 44;
+  const signCards = [
+    { role: 'Disiapkan Oleh', title: 'Analis Keuangan / Tim Penyusun FS' },
+    { role: 'Diperiksa Oleh', title: 'Manajer Proyek / Kepala Unit Keuangan' },
+    { role: 'Disetujui Oleh', title: 'Komite Investasi / Direksi' },
+  ];
+
+  signCards.forEach((sc, idx) => {
+    const sx = marginX + idx * (signW + signGap);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(sx, signY, signW, signH, 2.5, 2.5, 'FD');
+
+    doc.setFillColor(248, 250, 252);
+    doc.roundedRect(sx + 0.3, signY + 0.3, signW - 0.6, 10, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(sc.role, sx + signW / 2, signY + 5.2, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.6);
+    doc.setTextColor(100, 116, 139);
+    doc.text(sc.title, sx + signW / 2, signY + 8.8, { align: 'center' });
+
+    // Signature line
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.3);
+    doc.line(sx + 10, signY + 32, sx + signW - 10, signY + 32);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(71, 85, 105);
+    doc.text('Nama & Jabatan:', sx + 10, signY + 36.5);
+    doc.text('Tanggal:', sx + 10, signY + 40.5);
+  });
 
   // Page footer numbering
   const totalPages = doc.getNumberOfPages();
