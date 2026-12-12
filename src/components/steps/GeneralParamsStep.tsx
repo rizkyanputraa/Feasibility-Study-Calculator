@@ -21,6 +21,9 @@ import { InfoTooltip } from '../InfoTooltip';
 import { CurrencyInput } from '../CurrencyInput';
 import { IOSSwitch } from '../IOSSwitch';
 import { StepVisualBanner } from '../StepVisualBanner';
+import { AutoScrollText } from '../AutoScrollText';
+import { AnimatePresence, motion } from 'motion/react';
+import { CollapsibleContent, IOS_SPRING, SMOOTH_EASE } from '../MotionPrimitives';
 import {
   CURRENCY_META,
   FOREIGN_CURRENCIES,
@@ -342,7 +345,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
             />
           </button>
 
-          {showAdvancedTax && (
+          <CollapsibleContent isOpen={showAdvancedTax}>
             <div className="mt-4 pt-4 border-t border-black/[0.05] dark:border-white/[0.06] space-y-5">
               {/* Top row: Mode Kurs + Mata Uang Utama Ringkasan */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -379,13 +382,21 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                         onChange({ exchangeRateMode: 'auto' });
                         void onRefreshExchangeRates?.();
                       }}
-                      className={`px-3.5 py-2 min-h-[38px] rounded-[9px] text-xs font-semibold transition-all cursor-pointer ${
+                      className={`relative px-3.5 py-2 min-h-[38px] rounded-[9px] text-xs font-semibold transition-colors cursor-pointer ${
                         rateMode === 'auto'
-                          ? 'bg-white dark:bg-[#3A3A3C] text-[#1C1C1E] dark:text-white shadow-xs'
+                          ? 'text-[#1C1C1E] dark:text-white'
                           : 'text-slate-600 dark:text-slate-400 hover:text-[#1C1C1E] dark:hover:text-white'
                       }`}
                     >
-                      Otomatis (Terkini)
+                      {rateMode === 'auto' && (
+                        <motion.span
+                          layoutId="fx-mode-pill"
+                          transition={IOS_SPRING}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#3A3A3C] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">Otomatis (Terkini)</span>
                     </button>
                     <button
                       type="button"
@@ -395,13 +406,21 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                           exchangeRatesSource: 'Input Manual',
                         })
                       }
-                      className={`px-3.5 py-2 min-h-[38px] rounded-[9px] text-xs font-semibold transition-all cursor-pointer ${
+                      className={`relative px-3.5 py-2 min-h-[38px] rounded-[9px] text-xs font-semibold transition-colors cursor-pointer ${
                         rateMode === 'manual'
-                          ? 'bg-white dark:bg-[#3A3A3C] text-[#1C1C1E] dark:text-white shadow-xs'
+                          ? 'text-[#1C1C1E] dark:text-white'
                           : 'text-slate-600 dark:text-slate-400 hover:text-[#1C1C1E] dark:hover:text-white'
                       }`}
                     >
-                      Input Manual
+                      {rateMode === 'manual' && (
+                        <motion.span
+                          layoutId="fx-mode-pill"
+                          transition={IOS_SPRING}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#3A3A3C] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">Input Manual</span>
                     </button>
                   </div>
 
@@ -465,14 +484,17 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                       <div key={code}>
                         <label
                           htmlFor={`fx-rate-${code}`}
-                          className="flex items-center justify-between gap-1 text-xs font-semibold text-[#1C1C1E] dark:text-slate-200 mb-1"
+                          className="flex items-center justify-between gap-2 text-xs font-semibold text-[#1C1C1E] dark:text-slate-200 mb-1 min-w-0"
                         >
-                          <span>
+                          <span className="shrink-0">
                             {code} ({meta.symbol})
                           </span>
-                          <span className="font-normal text-xs text-slate-500 dark:text-slate-400 truncate">
+                          <AutoScrollText
+                            align="right"
+                            className="font-normal text-xs text-slate-500 dark:text-slate-400 flex-1"
+                          >
                             {meta.name}
-                          </span>
+                          </AutoScrollText>
                         </label>
                         <CurrencyInput
                           id={`fx-rate-${code}`}
@@ -511,7 +533,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                 />
               </div>
             </div>
-          )}
+          </CollapsibleContent>
         </div>
       </div>
 
@@ -538,9 +560,9 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                     : '· Untuk kelengkapan laporan PDF & Excel'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              <AutoScrollText as="p" className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Tambahkan catatan kapasitas produksi, target pasar, atau mitigasi risiko jika perlu.
-              </p>
+              </AutoScrollText>
             </div>
           </div>
 
@@ -555,7 +577,7 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
           </span>
         </button>
 
-        {showNotesSection && (
+        <CollapsibleContent isOpen={showNotesSection}>
           <div className="mt-4 pt-4 border-t border-black/[0.06] dark:border-white/[0.08] space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
@@ -621,8 +643,17 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                 </p>
               ) : (
                 <div className="divide-y divide-black/[0.06] dark:divide-white/[0.08]">
+                  <AnimatePresence initial={false}>
                   {notes.risks.map((riskItem, idx) => (
-                    <div key={riskItem.id} className="py-3.5 first:pt-1 last:pb-0 space-y-2.5">
+                    <motion.div
+                      key={riskItem.id}
+                      layout="position"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                      transition={{ duration: 0.18, ease: SMOOTH_EASE }}
+                      className="py-3.5 first:pt-1 last:pb-0 space-y-2.5 overflow-hidden"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
@@ -695,13 +726,14 @@ export const GeneralParamsStep: React.FC<GeneralParamsStepProps> = ({
                           />
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   ))}
+                  </AnimatePresence>
                 </div>
               )}
             </div>
           </div>
-        )}
+        </CollapsibleContent>
       </div>
     </div>
   );

@@ -22,6 +22,9 @@ import {
   type PreparedDocumentPayload,
 } from '../utils/documentFileParser';
 import { formatPercent, formatRupiah } from '../utils/formatters';
+import { AutoScrollText } from './AutoScrollText';
+import { AnimatePresence, motion } from 'motion/react';
+import { IOS_SPRING, SMOOTH_EASE } from './MotionPrimitives';
 
 interface AiDocumentImportModalProps {
   isOpen: boolean;
@@ -62,8 +65,6 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, isLoading, onClose]);
-
-  if (!isOpen) return null;
 
   const handleSelectedFile = async (file: File | undefined) => {
     if (!file) return;
@@ -158,16 +159,30 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
   const previewState = extraction?.projectState;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/45 backdrop-blur-md print:hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ai-import-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isLoading) onClose();
-      }}
-    >
-      <div className="w-full max-w-4xl max-h-[90vh] bg-[#F2F2F7] dark:bg-[#1C1C1E] rounded-[26px] border border-black/[0.08] dark:border-white/[0.12] shadow-[0_24px_60px_rgba(0,0,0,0.28)] flex flex-col overflow-hidden">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="ai-import-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/45 backdrop-blur-md print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ai-import-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isLoading) onClose();
+          }}
+        >
+          <motion.div
+            key="ai-import-panel"
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+            className="w-full max-w-4xl max-h-[90vh] bg-[#F2F2F7] dark:bg-[#1C1C1E] rounded-[26px] border border-black/[0.08] dark:border-white/[0.12] shadow-[0_24px_60px_rgba(0,0,0,0.28)] flex flex-col overflow-hidden"
+          >
         {/* Modal Header */}
         <div className="bg-white/95 dark:bg-[#2C2C2E]/95 backdrop-blur-xl px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -175,12 +190,13 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
               <Sparkles className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2
+              <AutoScrollText
+                as="h2"
                 id="ai-import-title"
-                className="text-base sm:text-lg font-bold text-[#1C1C1E] dark:text-white truncate"
+                className="text-base sm:text-lg font-bold text-[#1C1C1E] dark:text-white"
               >
                 Impor Dokumen Proyek dengan AI (Opsional)
-              </h2>
+              </AutoScrollText>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Deteksi otomatis dari Excel, PDF, gambar RAB, atau catatan teks — tetap dapat diubah manual kapan saja.
               </p>
@@ -200,8 +216,16 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <AnimatePresence mode="wait" initial={false}>
           {!extraction ? (
-            <>
+            <motion.div
+              key="ai-upload-step"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: SMOOTH_EASE }}
+              className="space-y-4"
+            >
               {/* Source mode segmented control */}
               <div className="inline-flex rounded-xl bg-[#E5E5EA] dark:bg-[#2C2C2E] p-1">
                 <button
@@ -210,14 +234,24 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                     setInputTab('file');
                     setErrorMsg(null);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] text-xs font-semibold transition-all cursor-pointer ${
+                  className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] text-xs font-semibold transition-colors cursor-pointer ${
                     inputTab === 'file'
-                      ? 'bg-white dark:bg-[#3A3A3C] text-slate-900 dark:text-white shadow-sm'
+                      ? 'text-slate-900 dark:text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Unggah File Dokumen</span>
+                  {inputTab === 'file' && (
+                    <motion.span
+                      layoutId="ai-import-tab"
+                      transition={IOS_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#3A3A3C] shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Unggah File Dokumen</span>
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -225,19 +259,37 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                     setInputTab('text');
                     setErrorMsg(null);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] text-xs font-semibold transition-all cursor-pointer ${
+                  className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] text-xs font-semibold transition-colors cursor-pointer ${
                     inputTab === 'text'
-                      ? 'bg-white dark:bg-[#3A3A3C] text-slate-900 dark:text-white shadow-sm'
+                      ? 'text-slate-900 dark:text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Tempel Teks / Catatan</span>
+                  {inputTab === 'text' && (
+                    <motion.span
+                      layoutId="ai-import-tab"
+                      transition={IOS_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#3A3A3C] shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Tempel Teks / Catatan</span>
+                  </span>
                 </button>
               </div>
 
+              <AnimatePresence mode="wait" initial={false}>
               {inputTab === 'file' ? (
-                <div className="bg-white dark:bg-[#2C2C2E] rounded-[18px] border border-black/[0.06] dark:border-white/[0.08] p-5 space-y-4">
+                <motion.div
+                  key="ai-input-file"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                  className="bg-white dark:bg-[#2C2C2E] rounded-[18px] border border-black/[0.06] dark:border-white/[0.08] p-5 space-y-4"
+                >
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -304,28 +356,44 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                     </div>
                   </div>
 
-                  {preparedFile && (
-                    <div className="flex items-center justify-between gap-3 rounded-xl bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/15 border border-[#007AFF]/20 px-4 py-3">
-                      <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
-                          {preparedFile.fileName}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {preparedFile.kindLabel} · {formatFileSize(preparedFile.fileSizeBytes)} · Siap diproses AI
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setPreparedFile(null)}
-                        className="text-xs font-semibold text-[#C81E1E] dark:text-[#FF6961] hover:underline cursor-pointer shrink-0"
+                  <AnimatePresence>
+                    {preparedFile && (
+                      <motion.div
+                        key="prepared-file-card"
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                        className="flex items-center justify-between gap-3 rounded-xl bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/15 border border-[#007AFF]/20 px-4 py-3"
                       >
-                        Ganti File
-                      </button>
-                    </div>
-                  )}
-                </div>
+                        <div className="min-w-0 flex-1">
+                          <AutoScrollText as="p" className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                            {preparedFile.fileName}
+                          </AutoScrollText>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {preparedFile.kindLabel} · {formatFileSize(preparedFile.fileSizeBytes)} · Siap diproses AI
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreparedFile(null)}
+                          className="text-xs font-semibold text-[#C81E1E] dark:text-[#FF6961] hover:underline cursor-pointer shrink-0"
+                        >
+                          Ganti File
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
               ) : (
-                <div className="bg-white dark:bg-[#2C2C2E] rounded-[18px] border border-black/[0.06] dark:border-white/[0.08] p-5 space-y-2">
+                <motion.div
+                  key="ai-input-text"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                  className="bg-white dark:bg-[#2C2C2E] rounded-[18px] border border-black/[0.06] dark:border-white/[0.08] p-5 space-y-2"
+                >
                   <label
                     htmlFor="ai-paste-text"
                     className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
@@ -340,8 +408,9 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                     placeholder="Contoh: Proyek Pembukaan Kafe 5 tahun mulai 2026. Investasi sewa & renovasi Rp 350 juta, mesin espresso Rp 180 juta (umur 5 tahun). Target pendapatan tahun 1 Rp 900 juta naik 8%/tahun. Biaya bahan baku Rp 360 juta/tahun, gaji Rp 240 juta/tahun..."
                     className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F9F9FB] dark:bg-[#1C1C1E] px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#007AFF]/25"
                   />
-                </div>
+                </motion.div>
               )}
+              </AnimatePresence>
 
               {/* Optional context hint */}
               <div className="bg-white dark:bg-[#2C2C2E] rounded-[18px] border border-black/[0.06] dark:border-white/[0.08] p-4 space-y-1.5">
@@ -360,11 +429,18 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                   className="w-full rounded-xl border border-black/[0.08] dark:border-white/[0.12] bg-[#F9F9FB] dark:bg-[#1C1C1E] px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#007AFF]/25"
                 />
               </div>
-            </>
+            </motion.div>
           ) : (
             /* Preview Extracted Structure */
             previewState && (
-              <div className="space-y-4">
+              <motion.div
+                key="ai-preview-step"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                className="space-y-4"
+              >
                 <div className="rounded-2xl bg-[#34C759]/12 dark:bg-[#30D158]/15 border border-[#34C759]/30 p-4 flex items-start gap-3">
                   <CheckCircle2
                     className="w-5 h-5 text-[#15803D] dark:text-[#30D158] shrink-0 mt-0.5"
@@ -420,7 +496,7 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                     </div>
                     <div>
                       <span className="text-slate-500 dark:text-slate-400 block">Modal Kerja Awal</span>
-                      <span className="font-semibold text-slate-900 dark:text-white font-mono tabular-nums">
+                      <span className="font-semibold text-slate-900 dark:text-white font-kpi">
                         {formatRupiah(previewState.general.initialWorkingCapital)}
                       </span>
                     </div>
@@ -447,8 +523,8 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                           key={item.id}
                           className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200 border-b border-slate-100 dark:border-white/[0.06] pb-1 last:border-0"
                         >
-                          <span className="truncate">{item.name}</span>
-                          <span className="font-mono tabular-nums font-semibold shrink-0">
+                          <AutoScrollText className="flex-1">{item.name}</AutoScrollText>
+                          <span className="font-kpi font-semibold shrink-0">
                             {formatRupiah(item.yearlyValues[0] ?? 0, { compact: true })}
                           </span>
                         </li>
@@ -471,8 +547,8 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                             key={item.id}
                             className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200 border-b border-slate-100 dark:border-white/[0.06] pb-1 last:border-0"
                           >
-                            <span className="truncate">{item.name}</span>
-                            <span className="font-mono tabular-nums font-semibold shrink-0">
+                            <AutoScrollText className="flex-1">{item.name}</AutoScrollText>
+                            <span className="font-kpi font-semibold shrink-0">
                               {formatRupiah(totalInv, { compact: true })}
                             </span>
                           </li>
@@ -491,8 +567,8 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                           key={item.id}
                           className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200 border-b border-slate-100 dark:border-white/[0.06] pb-1 last:border-0"
                         >
-                          <span className="truncate">{item.name}</span>
-                          <span className="font-mono tabular-nums font-semibold shrink-0">
+                          <AutoScrollText className="flex-1">{item.name}</AutoScrollText>
+                          <span className="font-kpi font-semibold shrink-0">
                             {formatRupiah(item.yearlyValues[0] ?? 0, { compact: true })}
                           </span>
                         </li>
@@ -500,19 +576,27 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
                     </ul>
                   </div>
                 </div>
-              </div>
+              </motion.div>
             )
           )}
+          </AnimatePresence>
 
-          {errorMsg && (
-            <div
-              role="alert"
-              className="rounded-xl border border-[#FF3B30]/30 bg-[#FF3B30]/[0.08] dark:bg-[#FF453A]/15 px-4 py-3 text-xs sm:text-sm text-[#C81E1E] dark:text-[#FF6961] flex items-start gap-2.5"
-            >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
+          <AnimatePresence>
+            {errorMsg && (
+              <motion.div
+                key="ai-error-alert"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                role="alert"
+                className="rounded-xl border border-[#FF3B30]/30 bg-[#FF3B30]/[0.08] dark:bg-[#FF453A]/15 px-4 py-3 text-xs sm:text-sm text-[#C81E1E] dark:text-[#FF6961] flex items-start gap-2.5"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{errorMsg}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Modal Footer */}
@@ -586,7 +670,9 @@ export const AiDocumentImportModal: React.FC<AiDocumentImportModalProps> = ({
             </>
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

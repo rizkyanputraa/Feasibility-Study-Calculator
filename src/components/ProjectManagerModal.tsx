@@ -27,6 +27,9 @@ import type { FeasibilityResult, SavedProject } from '../types/feasibility';
 import { calculateFeasibility } from '../utils/feasibilityEngine';
 import { formatIndex, formatPercent, formatRupiah } from '../utils/formatters';
 import { downloadProjectFile } from '../utils/projectShare';
+import { AutoScrollText } from './AutoScrollText';
+import { AnimatePresence, motion } from 'motion/react';
+import { IOS_SPRING, SMOOTH_EASE } from './MotionPrimitives';
 
 interface ProjectManagerModalProps {
   isOpen: boolean;
@@ -121,8 +124,6 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     [comparedProjects],
   );
 
-  if (!isOpen) return null;
-
   const toggleSelectedForCompare = (id: string) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
@@ -140,13 +141,30 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md p-3 sm:p-6 print:hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="project-manager-title"
-    >
-      <div className="bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] rounded-[26px] shadow-[0_24px_60px_rgba(0,0,0,0.28)] w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="project-manager-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md p-3 sm:p-6 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="project-manager-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            key="project-manager-panel"
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+            className="bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] rounded-[26px] shadow-[0_24px_60px_rgba(0,0,0,0.28)] w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
+          >
         {/* Modal Header */}
         <div className="px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -176,34 +194,62 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             <button
               type="button"
               onClick={() => setTab('list')}
-              className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-[9px] text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+              className={`relative inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-[9px] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 tab === 'list'
-                  ? 'bg-white dark:bg-[#1C1C1E] text-slate-900 dark:text-white shadow-sm'
+                  ? 'text-slate-900 dark:text-white'
                   : 'text-slate-600 dark:text-slate-300'
               }`}
             >
-              <FolderOpen className="w-4 h-4" aria-hidden="true" />
-              <span>Daftar Proyek ({projects.length})</span>
+              {tab === 'list' && (
+                <motion.span
+                  layoutId="project-mgr-tab"
+                  transition={IOS_SPRING}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#1C1C1E] shadow-sm"
+                />
+              )}
+              <span className="relative z-10 inline-flex items-center gap-1.5">
+                <FolderOpen className="w-4 h-4" aria-hidden="true" />
+                <span>Daftar Proyek ({projects.length})</span>
+              </span>
             </button>
             <button
               type="button"
               onClick={() => setTab('compare')}
-              className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-[9px] text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+              className={`relative inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-[9px] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 tab === 'compare'
-                  ? 'bg-white dark:bg-[#1C1C1E] text-slate-900 dark:text-white shadow-sm'
+                  ? 'text-slate-900 dark:text-white'
                   : 'text-slate-600 dark:text-slate-300'
               }`}
             >
-              <GitCompare className="w-4 h-4" aria-hidden="true" />
-              <span>Bandingkan Proyek</span>
+              {tab === 'compare' && (
+                <motion.span
+                  layoutId="project-mgr-tab"
+                  transition={IOS_SPRING}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#1C1C1E] shadow-sm"
+                />
+              )}
+              <span className="relative z-10 inline-flex items-center gap-1.5">
+                <GitCompare className="w-4 h-4" aria-hidden="true" />
+                <span>Bandingkan Proyek</span>
+              </span>
             </button>
           </div>
         </div>
 
         {/* Scrollable Modal Body */}
         <div className="flex-1 overflow-y-auto px-5 py-3 space-y-4">
-          {tab === 'list' ? (
-            <>
+          <AnimatePresence mode="wait" initial={false}>
+            {tab === 'list' ? (
+              <motion.div
+                key="tab-list"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                className="space-y-4"
+              >
               {/* Quick Creation Bar */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -237,24 +283,33 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
               {/* Project List */}
               <div className="space-y-3">
-                {evaluatedProjects.map(({ project, result }) => {
-                  const isActive = project.id === activeProjectId;
-                  return (
-                    <div
-                      key={project.id}
-                      data-testid={`saved-project-card-${project.id}`}
-                      className={`rounded-2xl border p-4 transition-colors ${
-                        isActive
-                          ? 'border-[#007AFF] bg-[#EFF6FF] dark:border-[#0A84FF] dark:bg-[#112036]'
-                          : 'border-black/[0.06] dark:border-white/[0.1] bg-[#F9F9FB] dark:bg-[#2C2C2E]/60'
-                      }`}
-                    >
+                <AnimatePresence initial={false}>
+                  {evaluatedProjects.map(({ project, result }) => {
+                    const isActive = project.id === activeProjectId;
+                    return (
+                      <motion.div
+                        key={project.id}
+                        layout="position"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                        transition={{ duration: 0.18, ease: SMOOTH_EASE }}
+                        data-testid={`saved-project-card-${project.id}`}
+                        className={`rounded-2xl border p-4 transition-colors ${
+                          isActive
+                            ? 'border-[#007AFF] bg-[#EFF6FF] dark:border-[#0A84FF] dark:bg-[#112036]'
+                            : 'border-black/[0.06] dark:border-white/[0.1] bg-[#F9F9FB] dark:bg-[#2C2C2E]/60'
+                        }`}
+                      >
                       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <AutoScrollText
+                              as="h3"
+                              className="text-sm sm:text-base font-bold text-slate-900 dark:text-white"
+                            >
                               {project.state.general.projectName.trim() || 'Proyek Tanpa Nama'}
-                            </h3>
+                            </AutoScrollText>
                             {isActive && (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md bg-[#007AFF] text-white">
                                 <Check className="w-3 h-3" aria-hidden="true" />
@@ -277,7 +332,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                             </span>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                             <span>
                               {project.state.general.duration} Thn · WACC{' '}
                               {formatPercent(project.state.general.discountRate, 1)}
@@ -334,32 +389,47 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                           </button>
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })}
+                </AnimatePresence>
               </div>
-            </>
-          ) : projects.length < 2 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/[0.15] p-6 text-center space-y-3">
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                Diperlukan minimal 2 proyek tersimpan untuk dibandingkan berdampingan.
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Tambahkan proyek contoh kedua atau duplikat proyek Anda saat ini untuk mulai membandingkan.
-              </p>
-              <div className="flex flex-wrap justify-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={onCreateAlternativeSample}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-[#007AFF] text-white text-xs font-semibold hover:bg-[#0062CC] transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>Tambah Contoh: Kedai Kopi Ekspres</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
+              </motion.div>
+            ) : projects.length < 2 ? (
+              <motion.div
+                key="tab-compare-empty"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                className="rounded-2xl border border-dashed border-slate-200 dark:border-white/[0.15] p-6 text-center space-y-3"
+              >
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Diperlukan minimal 2 proyek tersimpan untuk dibandingkan berdampingan.
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Tambahkan proyek contoh kedua atau duplikat proyek Anda saat ini untuk mulai membandingkan.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={onCreateAlternativeSample}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-[#007AFF] text-white text-xs font-semibold hover:bg-[#0062CC] transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>Tambah Contoh: Kedai Kopi Ekspres</span>
+                  </button>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="tab-compare"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                className="space-y-4"
+              >
               {/* Project Selector Checkboxes */}
               <div className="space-y-2">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
@@ -380,12 +450,12 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                         }`}
                       >
                         <Check
-                          className={`w-3.5 h-3.5 ${checked ? 'opacity-100' : 'opacity-25'}`}
+                          className={`w-3.5 h-3.5 shrink-0 ${checked ? 'opacity-100' : 'opacity-25'}`}
                           aria-hidden="true"
                         />
-                        <span className="truncate max-w-[200px]">
+                        <AutoScrollText className="max-w-[200px]">
                           {project.state.general.projectName.trim() || 'Proyek Tanpa Nama'}
-                        </span>
+                        </AutoScrollText>
                       </button>
                     );
                   })}
@@ -403,7 +473,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     <table className="w-full border-collapse text-xs sm:text-sm" data-testid="project-compare-table">
                       <thead>
                         <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200">
-                          <th className="py-2.5 px-3 text-left font-semibold whitespace-nowrap min-w-[160px]">
+                          <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-3 text-left font-semibold whitespace-nowrap min-w-[160px] border-r border-slate-200 dark:border-white/[0.1]">
                             Metrik Kelayakan
                           </th>
                           {comparedProjects.map(({ project }) => (
@@ -411,9 +481,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                               key={project.id}
                               className="py-2.5 px-3 text-right font-semibold min-w-[160px]"
                             >
-                              <div className="truncate max-w-[190px] ml-auto">
+                              <AutoScrollText align="right" className="max-w-[190px] ml-auto">
                                 {project.state.general.projectName.trim() || 'Proyek Tanpa Nama'}
-                              </div>
+                              </AutoScrollText>
                               {project.id === bestNpvId && (
                                 <span className="inline-block mt-0.5 text-xs font-semibold px-1.5 py-0.5 rounded bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]">
                                   NPV Tertinggi
@@ -425,13 +495,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                         <tr>
-                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                             Periode & WACC
                           </td>
                           {comparedProjects.map(({ project }) => (
                             <td
                               key={project.id}
-                              className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
+                              className="py-2 px-3 text-right tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
                             >
                               {project.state.general.duration} Thn ·{' '}
                               {formatPercent(project.state.general.discountRate, 1)}
@@ -439,39 +509,39 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                           ))}
                         </tr>
                         <tr>
-                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                             Total Investasi Nominal
                           </td>
                           {comparedProjects.map(({ project, result }) => (
                             <td
                               key={project.id}
-                              className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
+                              className="py-2 px-3 text-right tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
                             >
                               {formatRupiah(result.totalInvestmentNominal)}
                             </td>
                           ))}
                         </tr>
                         <tr>
-                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                             Total Pendapatan Nominal
                           </td>
                           {comparedProjects.map(({ project, result }) => (
                             <td
                               key={project.id}
-                              className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
+                              className="py-2 px-3 text-right tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
                             >
                               {formatRupiah(result.totalRevenueNominal)}
                             </td>
                           ))}
                         </tr>
                         <tr className="bg-[#EFFAF3]/60 dark:bg-[#11281B]/60 font-semibold">
-                          <td className="py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-[#EFFAF3] dark:bg-[#11281B] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
                             Net Present Value (NPV)
                           </td>
                           {comparedProjects.map(({ project, result }) => (
                             <td
                               key={project.id}
-                              className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                              className={`py-2 px-3 text-right tabular-nums whitespace-nowrap ${
                                 result.npv > 0
                                   ? 'text-[#15803D] dark:text-[#30D158]'
                                   : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -482,13 +552,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                           ))}
                         </tr>
                         <tr>
-                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                             Internal Rate of Return (IRR)
                           </td>
                           {comparedProjects.map(({ project, result }) => (
                             <td
                               key={project.id}
-                              className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                              className="py-2 px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                             >
                               {result.irr.value !== null
                                 ? formatPercent(result.irr.value)
@@ -497,46 +567,46 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                           ))}
                         </tr>
                         <tr>
-                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                             Payback (Sederhana)
                           </td>
                           {comparedProjects.map(({ project, result }) => (
                             <td
                               key={project.id}
-                              className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                              className="py-2 px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                             >
                               {result.simplePayback.formatted}
                             </td>
                           ))}
                         </tr>
                         <tr>
-                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                             Payback (Terdiskonto)
                           </td>
                           {comparedProjects.map(({ project, result }) => (
                             <td
                               key={project.id}
-                              className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                              className="py-2 px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                             >
                               {result.discountedPayback.formatted}
                             </td>
                           ))}
                         </tr>
                         <tr>
-                          <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                             Profitability Index (PI)
                           </td>
                           {comparedProjects.map(({ project, result }) => (
                             <td
                               key={project.id}
-                              className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                              className="py-2 px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                             >
                               {formatIndex(result.pi)}
                             </td>
                           ))}
                         </tr>
                         <tr>
-                          <td className="py-2 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                             Status Kelayakan
                           </td>
                           {comparedProjects.map(({ project, result }) => (
@@ -605,10 +675,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   </div>
                 </>
               )}
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

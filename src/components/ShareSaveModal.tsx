@@ -18,6 +18,9 @@ import {
   encodeProjectShareUrl,
   parseImportedProjectFile,
 } from '../utils/projectShare';
+import { AutoScrollText } from './AutoScrollText';
+import { AnimatePresence, motion } from 'motion/react';
+import { SMOOTH_EASE } from './MotionPrimitives';
 
 interface ShareSaveModalProps {
   isOpen: boolean;
@@ -26,6 +29,7 @@ interface ShareSaveModalProps {
   onClose: () => void;
   onImportProjectsAsNew: (states: ProjectState[]) => void;
   onReplaceCurrentProject: (state: ProjectState) => void;
+  onNotify?: (text: string, tone?: 'success' | 'info') => void;
 }
 
 export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
@@ -35,6 +39,7 @@ export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
   onClose,
   onImportProjectsAsNew,
   onReplaceCurrentProject,
+  onNotify,
 }) => {
   const [shareUrl, setShareUrl] = useState<string>('');
   const [isGeneratingUrl, setIsGeneratingUrl] = useState<boolean>(false);
@@ -86,8 +91,6 @@ export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
   const projectName = activeState.general.projectName.trim() || 'Proyek Tanpa Nama';
 
   const handleCopyLink = async () => {
@@ -100,12 +103,14 @@ export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
         document.execCommand('copy');
       }
       setCopied(true);
+      onNotify?.('Tautan proyek disalin ke clipboard');
       window.setTimeout(() => setCopied(false), 3000);
     } catch {
       if (urlInputRef.current) {
         urlInputRef.current.select();
         document.execCommand('copy');
         setCopied(true);
+        onNotify?.('Tautan proyek disalin ke clipboard');
         window.setTimeout(() => setCopied(false), 3000);
       }
     }
@@ -148,13 +153,30 @@ export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md p-3 sm:p-6 print:hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="share-save-title"
-    >
-      <div className="bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] rounded-[26px] shadow-[0_24px_60px_rgba(0,0,0,0.28)] w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="share-save-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md p-3 sm:p-6 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-save-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            key="share-save-panel"
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+            className="bg-white dark:bg-[#1C1C1E] border border-black/[0.08] dark:border-white/[0.12] rounded-[26px] shadow-[0_24px_60px_rgba(0,0,0,0.28)] w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+          >
         {/* Modal Header */}
         <div className="px-5 py-4 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -162,12 +184,13 @@ export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
               <Share2 className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2
+              <AutoScrollText
+                as="h2"
                 id="share-save-title"
-                className="text-base sm:text-lg font-bold text-[#1C1C1E] dark:text-white truncate"
+                className="text-base sm:text-lg font-bold text-[#1C1C1E] dark:text-white"
               >
                 Simpan, Ekspor & Bagikan Data
-              </h2>
+              </AutoScrollText>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Bagikan lewat link instan (paling cepat) atau ekspor/impor file (.json) agar dapat dibuka oleh siapa saja.
               </p>
@@ -273,6 +296,7 @@ export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
                 type="button"
                 onClick={() => {
                   downloadProjectFile(activeState);
+                  onNotify?.(`File proyek "${projectName}" berhasil diunduh`);
                   setStatusMessage({
                     type: 'success',
                     text: `File proyek "${projectName}" berhasil diekspor dan siap dikirim.`,
@@ -289,6 +313,7 @@ export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
                   type="button"
                   onClick={() => {
                     downloadAllProjectsFile(projects);
+                    onNotify?.(`Seluruh ${projects.length} proyek berhasil diunduh`);
                     setStatusMessage({
                       type: 'success',
                       text: `Seluruh ${projects.length} proyek berhasil diekspor ke dalam satu file.`,
@@ -359,7 +384,9 @@ export const ShareSaveModal: React.FC<ShareSaveModalProps> = ({
             </div>
           </section>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

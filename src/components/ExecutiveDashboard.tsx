@@ -41,15 +41,19 @@ import {
   formatIndex,
   formatPercent,
 } from '../utils/formatters';
+import { AnimatePresence, motion } from 'motion/react';
+import { AutoScrollText } from './AutoScrollText';
+import { AnimatedNumber, IOS_SPRING, SMOOTH_EASE } from './MotionPrimitives';
 
 interface ExecutiveDashboardProps {
   state: ProjectState;
   result: FeasibilityResult;
   isDark: boolean;
-  onNavigateStep: (step: number) => void;
+  onNavigateStep: (step: number, sectionId?: string) => void;
   onOpenChartBuilder: () => void;
   onOpenPitchView?: () => void;
   onChangeDisplayCurrency?: (currency: CurrencyCode) => void;
+  onNotify?: (text: string, tone?: 'success' | 'info') => void;
 }
 
 type TrendChartMode = 'cashflow_curve' | 'income_vs_cost';
@@ -72,6 +76,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   onOpenChartBuilder,
   onOpenPitchView,
   onChangeDisplayCurrency,
+  onNotify,
 }) => {
   const [trendMode, setTrendMode] = useState<TrendChartMode>('cashflow_curve');
   const [driverTab, setDriverTab] = useState<DriverCategory>('revenue');
@@ -154,9 +159,13 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   const handleDownloadExcel = async () => {
     try {
       await exportToExcel(state, result);
-      setExportNotice('Kertas kerja Excel (7 sheet) diunduh.');
+      const msg = 'Kertas kerja Excel (7 sheet) diunduh.';
+      setExportNotice(msg);
+      onNotify?.(msg, 'success');
     } catch {
-      setExportNotice('Gagal membuat file Excel. Silakan coba lagi.');
+      const msg = 'Gagal membuat file Excel. Silakan coba lagi.';
+      setExportNotice(msg);
+      onNotify?.(msg, 'info');
     }
     window.setTimeout(() => setExportNotice(null), 3500);
   };
@@ -164,9 +173,13 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   const handleDownloadPdf = async () => {
     try {
       await exportToPdf(state, result);
-      setExportNotice('Laporan eksekutif PDF diunduh.');
+      const msg = 'Laporan eksekutif PDF diunduh.';
+      setExportNotice(msg);
+      onNotify?.(msg, 'success');
     } catch {
-      setExportNotice('Gagal membuat file PDF. Silakan coba lagi.');
+      const msg = 'Gagal membuat file PDF. Silakan coba lagi.';
+      setExportNotice(msg);
+      onNotify?.(msg, 'info');
     }
     window.setTimeout(() => setExportNotice(null), 3500);
   };
@@ -174,9 +187,13 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   const handleDownloadInfographicPdf = async () => {
     try {
       await exportInfographicToPdf(state, result);
-      setExportNotice('Infografis PDF (2 halaman visual) diunduh.');
+      const msg = 'Infografis PDF (2 halaman visual) diunduh.';
+      setExportNotice(msg);
+      onNotify?.(msg, 'success');
     } catch {
-      setExportNotice('Gagal membuat Infografis PDF. Silakan coba lagi.');
+      const msg = 'Gagal membuat Infografis PDF. Silakan coba lagi.';
+      setExportNotice(msg);
+      onNotify?.(msg, 'info');
     }
     window.setTimeout(() => setExportNotice(null), 3500);
   };
@@ -188,7 +205,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
       {/* Band 1: Executive Verdict Hero Banner */}
       <section className="ios-surface relative z-30 transition-colors">
         <div
-          className={`relative rounded-[22px] px-5 py-5 sm:px-7 sm:py-6 text-white ${
+          className={`relative rounded-[22px] px-5 py-5 sm:px-7 sm:py-6 text-white transition-all duration-500 ${
             result.overallFeasible
               ? 'bg-gradient-to-br from-[#0B7268] via-[#059669] to-[#0284C7]'
               : 'bg-gradient-to-br from-[#BE123C] via-[#E11D48] to-[#EA580C]'
@@ -205,7 +222,13 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="min-w-0 max-w-3xl space-y-1.5">
               <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-white/90 font-medium">
-                <span className="inline-flex items-center gap-1.5 font-bold tracking-wide text-white">
+                <motion.span
+                  key={result.overallFeasible ? 'feasible' : 'not-feasible'}
+                  initial={{ opacity: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.25, ease: SMOOTH_EASE }}
+                  className="inline-flex items-center gap-1.5 font-bold tracking-wide text-white"
+                >
                   {result.overallFeasible ? (
                     <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                   ) : (
@@ -215,7 +238,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                     {result.overallFeasible ? 'PROYEK LAYAK' : 'TIDAK LAYAK'} (
                     {metrics.feasibleCriteriaCount}/4 Kriteria)
                   </span>
-                </span>
+                </motion.span>
                 <span aria-hidden="true">·</span>
                 <span className="font-kpi tabular-nums">
                   {state.general.baseYear}–{state.general.baseYear + state.general.duration} (
@@ -231,13 +254,17 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 </span>
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance] break-words">
+              <h1 className="text-xl sm:text-[26px] font-bold tracking-tight text-white [text-wrap:balance] break-words">
                 {state.general.projectName.trim() || 'Proyek Investasi Tanpa Nama'}
               </h1>
 
-              <p className="text-xs sm:text-sm text-white/90 leading-relaxed line-clamp-2">
+              <AutoScrollText
+                as="p"
+                speedPxPerSec={42}
+                className="text-xs sm:text-sm text-white/90 leading-relaxed"
+              >
                 {result.conclusion}
-              </p>
+              </AutoScrollText>
             </div>
 
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
@@ -325,9 +352,22 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4"
       >
         {/* 1. NPV — Electric Blue */}
-        <div
+        <motion.div
           data-testid="exec-kpi-npv"
-          className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#0066FF] via-[#2563EB] to-[#1D4ED8] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(37,99,235,0.28)] transition-transform duration-150 hover:-translate-y-0.5"
+          role="button"
+          tabIndex={0}
+          title="Lihat rincian tabel arus kas & PV kumulatif"
+          onClick={() => onNavigateStep(5, 'section-cashflow-table')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onNavigateStep(5, 'section-cashflow-table');
+            }
+          }}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0, ease: SMOOTH_EASE }}
+          className="group relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#0066FF] via-[#2563EB] to-[#1D4ED8] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(37,99,235,0.28)] transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#64D2FF]"
         >
           <div
             aria-hidden="true"
@@ -349,20 +389,43 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <span>{result.isNpvFeasible ? 'Layak' : 'Tidak'}</span>
             </span>
           </div>
-          <div className="relative z-10 mt-3.5">
-            <p className="text-xl sm:text-2xl font-bold font-kpi tabular-nums tracking-tight text-white truncate">
-              {fmtMoney(result.npv)}
-            </p>
-            <p className="text-xs text-white/85 mt-1 font-kpi tabular-nums truncate">
-              PV Masuk {fmtMoney(result.pvOperatingInflow, { compact: true })}
-            </p>
+          <div className="relative z-10 mt-3.5 min-w-0">
+            <AutoScrollText as="p" className="text-lg sm:text-[22px] font-bold font-kpi tabular-nums tracking-tight text-white">
+              <AnimatedNumber value={result.npv} format={(v) => fmtMoney(v)} />
+            </AutoScrollText>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <AutoScrollText as="p" className="text-xs text-white/85 font-kpi tabular-nums min-w-0 flex-1">
+                PV Masuk{' '}
+                <AnimatedNumber
+                  value={result.pvOperatingInflow}
+                  format={(v) => fmtMoney(v, { compact: true })}
+                />
+              </AutoScrollText>
+              <ArrowUpRight
+                className="w-3.5 h-3.5 text-white/60 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+                aria-hidden="true"
+              />
+            </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* 2. IRR — Royal Purple */}
-        <div
+        <motion.div
           data-testid="exec-kpi-irr"
-          className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#9333EA] via-[#7C3AED] to-[#6D28D9] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(124,58,237,0.28)] transition-transform duration-150 hover:-translate-y-0.5"
+          role="button"
+          tabIndex={0}
+          title="Buka simulasi sensitivitas IRR vs WACC"
+          onClick={() => onNavigateStep(5, 'section-sensitivity-sim')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onNavigateStep(5, 'section-sensitivity-sim');
+            }
+          }}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0.05, ease: SMOOTH_EASE }}
+          className="group relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#9333EA] via-[#7C3AED] to-[#6D28D9] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(124,58,237,0.28)] transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E9D5FF]"
         >
           <div
             aria-hidden="true"
@@ -384,22 +447,50 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <span>{result.isIrrFeasible ? 'Layak' : 'Tidak'}</span>
             </span>
           </div>
-          <div className="relative z-10 mt-3.5">
-            <p className="text-xl sm:text-2xl font-bold font-kpi tabular-nums tracking-tight text-white">
-              {result.irr.value !== null ? formatPercent(result.irr.value) : '—'}
+          <div className="relative z-10 mt-3.5 min-w-0">
+            <p className="text-lg sm:text-[22px] font-bold font-kpi tabular-nums tracking-tight text-white">
+              <AnimatedNumber value={result.irr.value} format={(v) => formatPercent(v)} />
             </p>
-            <p className="text-xs text-white/85 mt-1 font-kpi tabular-nums truncate">
-              {metrics.irrSpreadPct !== null
-                ? `Spread ${metrics.irrSpreadPct >= 0 ? '+' : ''}${formatPercent(metrics.irrSpreadPct, 1)} vs WACC`
-                : `Batas WACC ${formatPercent(state.general.discountRate, 1)}`}
-            </p>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <AutoScrollText as="p" className="text-xs text-white/85 font-kpi tabular-nums min-w-0 flex-1">
+                {metrics.irrSpreadPct !== null ? (
+                  <>
+                    Spread{' '}
+                    <AnimatedNumber
+                      value={metrics.irrSpreadPct}
+                      format={(v) => `${v >= 0 ? '+' : ''}${formatPercent(v, 1)}`}
+                    />{' '}
+                    vs WACC
+                  </>
+                ) : (
+                  `Batas WACC ${formatPercent(state.general.discountRate, 1)}`
+                )}
+              </AutoScrollText>
+              <ArrowUpRight
+                className="w-3.5 h-3.5 text-white/60 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+                aria-hidden="true"
+              />
+            </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* 3. Payback Period — Vivid Amber Orange */}
-        <div
+        <motion.div
           data-testid="exec-kpi-payback"
-          className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#EA580C] via-[#D97706] to-[#B45309] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(217,119,6,0.28)] transition-transform duration-150 hover:-translate-y-0.5"
+          role="button"
+          tabIndex={0}
+          title="Lihat kurva arus kas kumulatif & titik payback"
+          onClick={() => onNavigateStep(5, 'section-payback-chart')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onNavigateStep(5, 'section-payback-chart');
+            }
+          }}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0.1, ease: SMOOTH_EASE }}
+          className="group relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#EA580C] via-[#D97706] to-[#B45309] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(217,119,6,0.28)] transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FDE68A]"
         >
           <div
             aria-hidden="true"
@@ -421,28 +512,49 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <span>{result.isPaybackFeasible ? 'Layak' : 'Belum'}</span>
             </span>
           </div>
-          <div className="relative z-10 mt-3.5 space-y-1.5">
-            <p className="text-xl sm:text-2xl font-bold font-kpi tabular-nums tracking-tight text-white truncate">
+          <div className="relative z-10 mt-3.5 space-y-1.5 min-w-0">
+            <AutoScrollText as="p" className="text-lg sm:text-[22px] font-bold font-kpi tabular-nums tracking-tight text-white">
               {result.simplePayback.formatted}
-            </p>
+            </AutoScrollText>
             {metrics.paybackHorizonRatioPct !== null && (
               <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden">
-                <div
+                <motion.div
                   className="h-full rounded-full bg-white"
-                  style={{ width: `${metrics.paybackHorizonRatioPct}%` }}
+                  initial={{ width: 0 }}
+                  animate={{ width: `${metrics.paybackHorizonRatioPct}%` }}
+                  transition={{ duration: 0.5, ease: SMOOTH_EASE }}
                 />
               </div>
             )}
-            <p className="text-xs text-white/85 font-kpi tabular-nums truncate">
-              Diskonto: {result.discountedPayback.formatted}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <AutoScrollText as="p" className="text-xs text-white/85 font-kpi tabular-nums min-w-0 flex-1">
+                Diskonto: {result.discountedPayback.formatted}
+              </AutoScrollText>
+              <ArrowUpRight
+                className="w-3.5 h-3.5 text-white/60 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+                aria-hidden="true"
+              />
+            </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* 4. Profitability Index — Vivid Emerald Green */}
-        <div
+        <motion.div
           data-testid="exec-kpi-pi"
-          className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#059669] via-[#0D9488] to-[#047857] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(5,150,105,0.28)] transition-transform duration-150 hover:-translate-y-0.5"
+          role="button"
+          tabIndex={0}
+          title="Lihat tabel arus kas & nilai sekarang (PV)"
+          onClick={() => onNavigateStep(5, 'section-cashflow-table')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onNavigateStep(5, 'section-cashflow-table');
+            }
+          }}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0.15, ease: SMOOTH_EASE }}
+          className="group relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#059669] via-[#0D9488] to-[#047857] text-white p-4 sm:p-5 flex flex-col justify-between shadow-[0_8px_22px_rgba(5,150,105,0.28)] transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A7F3D0]"
         >
           <div
             aria-hidden="true"
@@ -464,17 +576,27 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <span>{result.isPiFeasible ? 'Layak' : 'Tidak'}</span>
             </span>
           </div>
-          <div className="relative z-10 mt-3.5">
-            <p className="text-xl sm:text-2xl font-bold font-kpi tabular-nums tracking-tight text-white">
-              {formatIndex(result.pi)}
+          <div className="relative z-10 mt-3.5 min-w-0">
+            <p className="text-lg sm:text-[22px] font-bold font-kpi tabular-nums tracking-tight text-white">
+              <AnimatedNumber value={result.pi} format={(v) => formatIndex(v)} />
             </p>
-            <p className="text-xs text-white/85 mt-1 font-kpi tabular-nums truncate">
-              {result.pi !== null
-                ? `${formatIndex(result.pi)} per 1 unit modal`
-                : 'Ambang batas > 1,00x'}
-            </p>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <AutoScrollText as="p" className="text-xs text-white/85 font-kpi tabular-nums min-w-0 flex-1">
+                {result.pi !== null ? (
+                  <>
+                    <AnimatedNumber value={result.pi} format={(v) => formatIndex(v)} /> per 1 unit modal
+                  </>
+                ) : (
+                  'Ambang batas > 1,00x'
+                )}
+              </AutoScrollText>
+              <ArrowUpRight
+                className="w-3.5 h-3.5 text-white/60 group-hover:text-white group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+                aria-hidden="true"
+              />
+            </div>
           </div>
-        </div>
+        </motion.div>
       </section>
 
 
@@ -500,30 +622,55 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setTrendMode('cashflow_curve')}
-                className={`px-3 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative px-3 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   trendMode === 'cashflow_curve'
-                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    ? 'text-[#1C1C1E] dark:text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
                 }`}
               >
-                Arus Kas
+                {trendMode === 'cashflow_curve' && (
+                  <motion.span
+                    layoutId="exec-trend-pill"
+                    transition={IOS_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[8px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">Arus Kas</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTrendMode('income_vs_cost')}
-                className={`px-3 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative px-3 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   trendMode === 'income_vs_cost'
-                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    ? 'text-[#1C1C1E] dark:text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
                 }`}
               >
-                Laba Rugi
+                {trendMode === 'income_vs_cost' && (
+                  <motion.span
+                    layoutId="exec-trend-pill"
+                    transition={IOS_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[8px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">Laba Rugi</span>
               </button>
             </div>
           </div>
 
           <div className="h-[285px] w-full" data-testid="executive-main-chart">
-            {trendMode === 'cashflow_curve' ? (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={trendMode}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                className="h-full w-full"
+              >
+                {trendMode === 'cashflow_curve' ? (
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={cashFlowTrendData}
@@ -640,6 +787,8 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 </BarChart>
               </ResponsiveContainer>
             )}
+              </motion.div>
+            </AnimatePresence>
           </div>
         </div>
 
@@ -667,19 +816,24 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           <div className="grid grid-cols-2 gap-3 pt-4 flex-1">
             {/* 1. EBITDA Margin */}
             <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
-              <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Margin EBITDA
               </span>
               <div className="mt-2 space-y-1.5">
-                <span className="block text-xl sm:text-2xl font-bold font-kpi tabular-nums text-[#15803D] dark:text-[#30D158]">
-                  {formatPercent(metrics.avgEbitdaMarginPct, 1)}
+                <span className="block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#15803D] dark:text-[#30D158]">
+                  <AnimatedNumber
+                    value={metrics.avgEbitdaMarginPct}
+                    format={(v) => formatPercent(v, 1)}
+                  />
                 </span>
                 <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] overflow-hidden">
-                  <div
+                  <motion.div
                     className="h-full rounded-full bg-[#34C759] dark:bg-[#30D158]"
-                    style={{
+                    initial={{ width: 0 }}
+                    animate={{
                       width: `${Math.min(100, Math.max(0, metrics.avgEbitdaMarginPct))}%`,
                     }}
+                    transition={{ duration: 0.48, ease: SMOOTH_EASE }}
                   />
                 </div>
               </div>
@@ -687,19 +841,24 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
 
             {/* 2. Net Profit Margin */}
             <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
-              <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Margin Laba Bersih
               </span>
               <div className="mt-2 space-y-1.5">
-                <span className="block text-xl sm:text-2xl font-bold font-kpi tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
-                  {formatPercent(metrics.avgNetMarginPct, 1)}
+                <span className="block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#007AFF] dark:text-[#64D2FF]">
+                  <AnimatedNumber
+                    value={metrics.avgNetMarginPct}
+                    format={(v) => formatPercent(v, 1)}
+                  />
                 </span>
                 <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] overflow-hidden">
-                  <div
+                  <motion.div
                     className="h-full rounded-full bg-[#007AFF] dark:bg-[#0A84FF]"
-                    style={{
+                    initial={{ width: 0 }}
+                    animate={{
                       width: `${Math.min(100, Math.max(0, metrics.avgNetMarginPct))}%`,
                     }}
+                    transition={{ duration: 0.48, ease: SMOOTH_EASE }}
                   />
                 </div>
               </div>
@@ -707,40 +866,49 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
 
             {/* 3. Total ROI */}
             <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
-              <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 ROI Kumulatif
               </span>
               <div className="mt-2">
                 <span
-                  className={`block text-xl sm:text-2xl font-bold font-kpi tabular-nums ${
+                  className={`block text-base sm:text-lg font-bold font-kpi tabular-nums ${
                     metrics.roiPct >= 0
                       ? 'text-[#1C1C1E] dark:text-white'
                       : 'text-[#C81E1E] dark:text-[#FF6961]'
                   }`}
                 >
-                  {formatPercent(metrics.roiPct, 1)}
+                  <AnimatedNumber value={metrics.roiPct} format={(v) => formatPercent(v, 1)} />
                 </span>
-                <span className="block text-xs text-slate-500 dark:text-slate-400 font-kpi tabular-nums mt-0.5 truncate">
-                  Laba {fmtMoney(result.totalNetProfitNominal, { compact: true })}
-                </span>
+                <AutoScrollText className="text-xs text-slate-500 dark:text-slate-400 font-kpi tabular-nums mt-0.5">
+                  Laba{' '}
+                  <AnimatedNumber
+                    value={result.totalNetProfitNominal}
+                    format={(v) => fmtMoney(v, { compact: true })}
+                  />
+                </AutoScrollText>
               </div>
             </div>
 
             {/* 4. Opex Ratio */}
             <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
-              <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Opex Ratio
               </span>
               <div className="mt-2 space-y-1.5">
-                <span className="block text-xl sm:text-2xl font-bold font-kpi tabular-nums text-[#C2410C] dark:text-[#FF9F0A]">
-                  {formatPercent(metrics.operatingRatioPct, 1)}
+                <span className="block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#C2410C] dark:text-[#FF9F0A]">
+                  <AnimatedNumber
+                    value={metrics.operatingRatioPct}
+                    format={(v) => formatPercent(v, 1)}
+                  />
                 </span>
                 <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] overflow-hidden">
-                  <div
+                  <motion.div
                     className="h-full rounded-full bg-[#FF9500] dark:bg-[#FF9F0A]"
-                    style={{
+                    initial={{ width: 0 }}
+                    animate={{
                       width: `${Math.min(100, Math.max(0, metrics.operatingRatioPct))}%`,
                     }}
+                    transition={{ duration: 0.48, ease: SMOOTH_EASE }}
                   />
                 </div>
               </div>
@@ -748,37 +916,39 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
 
             {/* 5. CAGR Pendapatan */}
             <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
-              <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 CAGR Pendapatan
               </span>
               <div className="mt-2">
-                <span className="block text-xl sm:text-2xl font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
-                  {metrics.revenueCagrPct !== null
-                    ? `${metrics.revenueCagrPct >= 0 ? '+' : ''}${formatPercent(metrics.revenueCagrPct, 1)}`
-                    : '—'}
+                <span className="block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
+                  <AnimatedNumber
+                    value={metrics.revenueCagrPct}
+                    format={(v) => `${v >= 0 ? '+' : ''}${formatPercent(v, 1)}`}
+                  />
                 </span>
-                <span className="block text-xs text-slate-500 dark:text-slate-400 font-kpi tabular-nums mt-0.5 truncate">
+                <AutoScrollText className="text-xs text-slate-500 dark:text-slate-400 font-kpi tabular-nums mt-0.5">
                   {metrics.peakRevenueYear
                     ? `Puncak Thn ${metrics.peakRevenueYear.yearIndex}`
                     : 'Tahunan'}
-                </span>
+                </AutoScrollText>
               </div>
             </div>
 
             {/* 6. Sisa Masa Produktif */}
             <div className="rounded-[16px] bg-[#F5F5F7]/85 dark:bg-[#2C2C2E]/65 p-3.5 flex flex-col justify-between">
-              <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Masa Produktif
               </span>
               <div className="mt-2">
-                <span className="block text-xl sm:text-2xl font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
-                  {metrics.remainingProductiveYears !== null
-                    ? `${metrics.remainingProductiveYears.toFixed(1).replace('.', ',')} Thn`
-                    : '—'}
+                <span className="block text-base sm:text-lg font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white">
+                  <AnimatedNumber
+                    value={metrics.remainingProductiveYears}
+                    format={(v) => `${v.toFixed(1).replace('.', ',')} Thn`}
+                  />
                 </span>
-                <span className="block text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                <AutoScrollText className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Pasca balik modal
-                </span>
+                </AutoScrollText>
               </div>
             </div>
           </div>
@@ -803,39 +973,71 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setDriverTab('revenue')}
-                className={`px-2.5 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative px-2.5 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   driverTab === 'revenue'
-                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    ? 'text-[#1C1C1E] dark:text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
                 }`}
               >
-                Pendapatan
+                {driverTab === 'revenue' && (
+                  <motion.span
+                    layoutId="exec-driver-pill"
+                    transition={IOS_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[8px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">Pendapatan</span>
               </button>
               <button
                 type="button"
                 onClick={() => setDriverTab('opex')}
-                className={`px-2.5 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative px-2.5 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   driverTab === 'opex'
-                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    ? 'text-[#1C1C1E] dark:text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
                 }`}
               >
-                Biaya Ops
+                {driverTab === 'opex' && (
+                  <motion.span
+                    layoutId="exec-driver-pill"
+                    transition={IOS_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[8px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">Biaya Ops</span>
               </button>
               <button
                 type="button"
                 onClick={() => setDriverTab('investment')}
-                className={`px-2.5 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative px-2.5 py-1.5 rounded-[8px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   driverTab === 'investment'
-                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    ? 'text-[#1C1C1E] dark:text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
                 }`}
               >
-                Modal
+                {driverTab === 'investment' && (
+                  <motion.span
+                    layoutId="exec-driver-pill"
+                    transition={IOS_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[8px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">Modal</span>
               </button>
             </div>
           </div>
 
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={driverTab}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+            >
           {activeDrivers.length === 0 ? (
             <div className="py-12 text-center space-y-2">
               <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -887,26 +1089,32 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                   <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
                     Total
                   </span>
-                  <span className="text-xs sm:text-sm font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white truncate max-w-[105px]">
-                    {fmtMoney(activeDriverTotal, { compact: true })}
-                  </span>
+                  <AutoScrollText
+                    align="center"
+                    className="text-xs sm:text-sm font-bold font-kpi tabular-nums text-[#1C1C1E] dark:text-white max-w-[105px]"
+                  >
+                    <AnimatedNumber
+                      value={activeDriverTotal}
+                      format={(v) => fmtMoney(v, { compact: true })}
+                    />
+                  </AutoScrollText>
                 </div>
               </div>
 
-              <div className="sm:col-span-7 divide-y divide-black/[0.05] dark:divide-white/[0.07]">
+              <div className="sm:col-span-7 divide-y divide-black/[0.05] dark:divide-white/[0.07] min-w-0">
                 {activeDrivers.slice(0, 4).map((item, idx) => {
                   const color = DRIVER_COLORS[idx % DRIVER_COLORS.length];
                   return (
                     <div key={item.id} className="py-2 first:pt-0 last:pb-0">
                       <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: color }}
                           />
-                          <span className="font-medium text-[#1C1C1E] dark:text-slate-100 truncate">
+                          <AutoScrollText className="font-medium text-[#1C1C1E] dark:text-slate-100">
                             {item.name}
-                          </span>
+                          </AutoScrollText>
                         </div>
                         <span className="font-kpi tabular-nums font-semibold text-[#1C1C1E] dark:text-white shrink-0">
                           {formatPercent(item.sharePct, 1)}
@@ -914,10 +1122,12 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-1 pl-4.5">
                         <div className="flex-1 h-1 rounded-full bg-[#E5E5EA] dark:bg-[#2C2C2E] overflow-hidden">
-                          <div
+                          <motion.div
                             className="h-full rounded-full"
+                            initial={{ width: 0 }}
+                            animate={{ width: `${Math.min(100, item.sharePct)}%` }}
+                            transition={{ duration: 0.45, ease: SMOOTH_EASE }}
                             style={{
-                              width: `${Math.min(100, item.sharePct)}%`,
                               backgroundColor: color,
                             }}
                           />
@@ -932,6 +1142,8 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               </div>
             </div>
           )}
+            </motion.div>
+          </AnimatePresence>
 
           <div className="pt-3 mt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between text-xs sm:text-sm">
             <span className="text-slate-500 dark:text-slate-400">
@@ -1007,10 +1219,18 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                             : 'text-[#C81E1E] dark:text-[#FF6961]'
                         }`}
                       >
-                        {fmtMoney(sRes.npv, { compact: true })}
+                        <AnimatedNumber
+                          value={sRes.npv}
+                          format={(v) => fmtMoney(v, { compact: true })}
+                        />
                       </span>
                       <span className="block text-xs font-kpi tabular-nums text-slate-600 dark:text-slate-300">
-                        IRR {sRes.irr.value !== null ? formatPercent(sRes.irr.value, 1) : '—'}
+                        IRR{' '}
+                        <AnimatedNumber
+                          value={sRes.irr.value}
+                          format={(v) => formatPercent(v, 1)}
+                          fallback="—"
+                        />
                       </span>
                     </div>
 

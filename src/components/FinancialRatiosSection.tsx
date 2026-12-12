@@ -17,6 +17,8 @@ import type { FeasibilityResult, ProjectState } from '../types/feasibility';
 import { computeAnnualFinancialRatios } from '../utils/financialRatios';
 import { formatPercent } from '../utils/formatters';
 import { InfoTooltip } from './InfoTooltip';
+import { AnimatePresence, motion } from 'motion/react';
+import { AnimatedNumber, IOS_SPRING, SMOOTH_EASE } from './MotionPrimitives';
 
 interface FinancialRatiosSectionProps {
   state: ProjectState;
@@ -178,13 +180,13 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                 Rata-Rata EBITDA Margin
               </span>
               <span
-                className={`block text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                className={`block text-lg sm:text-xl font-bold font-kpi ${
                   (summary.avgEbitdaMarginPct ?? 0) >= 0
                     ? 'text-[#15803D] dark:text-[#30D158]'
                     : 'text-[#C81E1E] dark:text-[#FF6961]'
                 }`}
               >
-                {fmtRatioCell(summary.avgEbitdaMarginPct)}
+                <AnimatedNumber value={summary.avgEbitdaMarginPct} format={(v) => formatPercent(v, 1)} />
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400 block">
                 EBIT Margin: {fmtRatioCell(summary.avgEbitMarginPct)}
@@ -196,13 +198,13 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                 Rata-Rata Net Margin
               </span>
               <span
-                className={`block text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                className={`block text-lg sm:text-xl font-bold font-kpi ${
                   (summary.avgNetMarginPct ?? 0) >= 0
                     ? 'text-[#0055B3] dark:text-[#64D2FF]'
                     : 'text-[#C81E1E] dark:text-[#FF6961]'
                 }`}
               >
-                {fmtRatioCell(summary.avgNetMarginPct)}
+                <AnimatedNumber value={summary.avgNetMarginPct} format={(v) => formatPercent(v, 1)} />
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
                 {summary.marginTrendDeltaPct !== null ? (
@@ -212,7 +214,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                     ) : (
                       <TrendingDown className="w-3.5 h-3.5 text-[#C81E1E] dark:text-[#FF6961]" aria-hidden="true" />
                     )}
-                    <span className="font-mono tabular-nums">
+                    <span className="tabular-nums">
                       Tren {summary.marginTrendDeltaPct >= 0 ? '+' : ''}
                       {formatPercent(summary.marginTrendDeltaPct, 1)} (Thn 1→{state.general.duration})
                     </span>
@@ -228,7 +230,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                 Rasio Biaya (BOPO)
               </span>
               <span
-                className={`block text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                className={`block text-lg sm:text-xl font-bold font-kpi ${
                   summary.avgOperatingRatioPct !== null && summary.avgOperatingRatioPct < 85
                     ? 'text-[#15803D] dark:text-[#30D158]'
                     : summary.avgOperatingRatioPct !== null && summary.avgOperatingRatioPct < 100
@@ -236,7 +238,7 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                     : 'text-[#C81E1E] dark:text-[#FF6961]'
                 }`}
               >
-                {fmtRatioCell(summary.avgOperatingRatioPct)}
+                <AnimatedNumber value={summary.avgOperatingRatioPct} format={(v) => formatPercent(v, 1)} />
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400 block">
                 OpEx / Pendapatan (lebih rendah lebih baik)
@@ -248,15 +250,15 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                 Rata-Rata ROIC
               </span>
               <span
-                className={`block text-lg sm:text-xl font-bold font-mono tabular-nums ${
+                className={`block text-lg sm:text-xl font-bold font-kpi ${
                   (summary.avgRoicPct ?? 0) >= state.general.discountRate
                     ? 'text-[#7E22CE] dark:text-[#D8B4FE]'
                     : 'text-slate-900 dark:text-white'
                 }`}
               >
-                {fmtRatioCell(summary.avgRoicPct)}
+                <AnimatedNumber value={summary.avgRoicPct} format={(v) => formatPercent(v, 1)} />
               </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400 block font-mono tabular-nums">
+              <span className="text-xs text-slate-500 dark:text-slate-400 block tabular-nums">
                 ROA: {fmtRatioCell(summary.avgRoaPct)} · WACC {formatPercent(state.general.discountRate, 1)}
               </span>
             </div>
@@ -269,29 +271,45 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => setChartTab('margins')}
-                  className={`px-3 py-1.5 rounded-[9px] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                  className={`relative px-3 py-1.5 rounded-[9px] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     chartTab === 'margins'
-                      ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                      ? 'text-[#1C1C1E] dark:text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
                   }`}
                 >
-                  Tren Margin & Efisiensi (%)
+                  {chartTab === 'margins' && (
+                    <motion.span
+                      layoutId="ratio-chart-tab-pill"
+                      transition={IOS_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">Tren Margin &amp; Efisiensi (%)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setChartTab('returns')}
-                  className={`px-3 py-1.5 rounded-[9px] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                  className={`relative px-3 py-1.5 rounded-[9px] text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     chartTab === 'returns'
-                      ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                      ? 'text-[#1C1C1E] dark:text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
                   }`}
                 >
-                  Imbal Hasil Modal & Aset (%)
+                  {chartTab === 'returns' && (
+                    <motion.span
+                      layoutId="ratio-chart-tab-pill"
+                      transition={IOS_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">Imbal Hasil Modal &amp; Aset (%)</span>
                 </button>
               </div>
 
               {summary.bestMarginYear && (
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   Puncak Net Margin: Thn {summary.bestMarginYear.yearIndex} (
                   {summary.bestMarginYear.calendarYear}) sebesar{' '}
                   <strong className="text-[#15803D] dark:text-[#30D158]">
@@ -302,7 +320,16 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
             </div>
 
             <div className="h-[290px] w-full" data-testid="chart-financial-ratios">
-              <ResponsiveContainer width="100%" height="100%">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={chartTab}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                  className="h-full w-full"
+                >
+                  <ResponsiveContainer width="100%" height="100%">
                 {chartTab === 'margins' ? (
                   <LineChart
                     data={chartData}
@@ -413,6 +440,8 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                   </BarChart>
                 )}
               </ResponsiveContainer>
+                </motion.div>
+              </AnimatePresence>
             </div>
           </div>
 
@@ -421,21 +450,23 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
             <table className="w-full text-xs sm:text-sm border-collapse">
               <thead>
                 <tr className="bg-[#F5F5F7] dark:bg-[#2C2C2E] border-b border-black/[0.06] dark:border-white/[0.08]">
-                  <th className="sticky left-0 z-10 bg-[#F5F5F7] dark:bg-[#2C2C2E] py-2.5 px-3 text-left font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    Indikator Rasio
+                  <th className="sticky left-0 z-10 bg-[#F5F5F7] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold text-slate-700 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug">
+                      Indikator Rasio
+                    </div>
                   </th>
                   {report.yearlyRatios.map((r) => (
                     <th
                       key={r.yearIndex}
-                      className="py-2.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap font-mono tabular-nums"
+                      className="py-2.5 px-2.5 sm:px-3 text-right font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap tabular-nums"
                     >
                       <div>Thn {r.yearIndex}</div>
-                      <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                      <div className="text-xs font-normal text-slate-500 dark:text-slate-400">
                         {r.calendarYear}
                       </div>
                     </th>
                   ))}
-                  <th className="py-2.5 px-3 text-right font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap font-mono tabular-nums bg-[#EFF6FF]/70 dark:bg-[#102033]">
+                  <th className="py-2.5 px-2.5 sm:px-3 text-right font-bold text-[#0055B3] dark:text-[#64D2FF] whitespace-nowrap tabular-nums bg-[#EFF6FF]/70 dark:bg-[#102033]">
                     Rata-Rata
                   </th>
                 </tr>
@@ -443,19 +474,19 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
               <tbody className="divide-y divide-black/[0.05] dark:divide-white/[0.07]">
                 {/* EBITDA Margin */}
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    <span className="inline-flex items-center">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 sm:py-2.5 px-2.5 sm:px-3 font-medium text-slate-800 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       EBITDA Margin
                       <InfoTooltip
                         term="EBITDA Margin"
                         description="Persentase laba operasional sebelum penyusutan dan pajak terhadap total pendapatan (EBITDA ÷ Pendapatan)."
                       />
-                    </span>
+                    </div>
                   </td>
                   {report.yearlyRatios.map((r) => (
                     <td
                       key={r.yearIndex}
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                         r.ebitdaMarginPct !== null && r.ebitdaMarginPct < 0
                           ? 'text-[#C81E1E] dark:text-[#FF6961]'
                           : 'text-[#15803D] dark:text-[#30D158]'
@@ -464,26 +495,26 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.ebitdaMarginPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgEbitdaMarginPct)}
                   </td>
                 </tr>
 
                 {/* EBIT Margin */}
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    <span className="inline-flex items-center">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 sm:py-2.5 px-2.5 sm:px-3 font-medium text-slate-800 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       EBIT (Operating) Margin
                       <InfoTooltip
                         term="EBIT Margin"
                         description="Persentase laba usaha setelah penyusutan namun sebelum pajak terhadap total pendapatan ((EBITDA - Penyusutan) ÷ Pendapatan)."
                       />
-                    </span>
+                    </div>
                   </td>
                   {report.yearlyRatios.map((r) => (
                     <td
                       key={r.yearIndex}
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                         r.ebitMarginPct !== null && r.ebitMarginPct < 0
                           ? 'text-[#C81E1E] dark:text-[#FF6961]'
                           : 'text-slate-800 dark:text-slate-200'
@@ -492,26 +523,26 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.ebitMarginPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgEbitMarginPct)}
                   </td>
                 </tr>
 
                 {/* Net Profit Margin */}
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    <span className="inline-flex items-center">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 sm:py-2.5 px-2.5 sm:px-3 font-semibold text-slate-900 dark:text-white border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       Net Profit Margin
                       <InfoTooltip
                         term="Net Profit Margin"
                         description="Persentase laba bersih akhir setelah penyusutan dan pajak penghasilan terhadap total pendapatan."
                       />
-                    </span>
+                    </div>
                   </td>
                   {report.yearlyRatios.map((r) => (
                     <td
                       key={r.yearIndex}
-                      className={`py-2.5 px-3 text-right font-semibold font-mono tabular-nums whitespace-nowrap ${
+                      className={`py-2.5 px-2.5 sm:px-3 text-right font-semibold tabular-nums whitespace-nowrap ${
                         r.netMarginPct !== null && r.netMarginPct < 0
                           ? 'text-[#C81E1E] dark:text-[#FF6961]'
                           : 'text-[#0055B3] dark:text-[#64D2FF]'
@@ -520,26 +551,26 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.netMarginPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-[#0055B3] dark:text-[#64D2FF]">
+                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-[#0055B3] dark:text-[#64D2FF]">
                     {fmtRatioCell(summary.avgNetMarginPct)}
                   </td>
                 </tr>
 
                 {/* Operating Cost Ratio (BOPO) */}
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    <span className="inline-flex items-center">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 sm:py-2.5 px-2.5 sm:px-3 font-medium text-slate-800 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       Rasio Biaya Ops (BOPO)
                       <InfoTooltip
                         term="Rasio Biaya Operasional (BOPO)"
                         description="Perbandingan total biaya operasional terhadap pendapatan. Nilai di bawah 100% menandakan operasi menghasilkan EBITDA positif; makin rendah makin efisien."
                       />
-                    </span>
+                    </div>
                   </td>
                   {report.yearlyRatios.map((r) => (
                     <td
                       key={r.yearIndex}
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                         r.operatingRatioPct !== null && r.operatingRatioPct >= 100
                           ? 'text-[#C81E1E] dark:text-[#FF6961]'
                           : 'text-slate-700 dark:text-slate-300'
@@ -548,26 +579,26 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.operatingRatioPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgOperatingRatioPct)}
                   </td>
                 </tr>
 
                 {/* ROIC */}
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    <span className="inline-flex items-center">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 sm:py-2.5 px-2.5 sm:px-3 font-medium text-slate-800 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       ROIC (Return on Invested Capital)
                       <InfoTooltip
                         term="ROIC"
                         description="Imbal hasil laba operasi setelah pajak (NOPAT) dibagi rata-rata nilai buku modal & aset terinvestasi di tahun tersebut. Idealnya berada di atas WACC."
                       />
-                    </span>
+                    </div>
                   </td>
                   {report.yearlyRatios.map((r) => (
                     <td
                       key={r.yearIndex}
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                         r.roicPct !== null && r.roicPct < 0
                           ? 'text-[#C81E1E] dark:text-[#FF6961]'
                           : r.roicPct !== null && r.roicPct >= state.general.discountRate
@@ -578,26 +609,26 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.roicPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgRoicPct)}
                   </td>
                 </tr>
 
                 {/* ROA */}
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    <span className="inline-flex items-center">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 sm:py-2.5 px-2.5 sm:px-3 font-medium text-slate-800 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       ROA (Return on Net Assets)
                       <InfoTooltip
                         term="ROA"
                         description="Laba bersih tahunan dibagi rata-rata nilai buku aset tetap & modal kerja yang aktif pada tahun berjalan."
                       />
-                    </span>
+                    </div>
                   </td>
                   {report.yearlyRatios.map((r) => (
                     <td
                       key={r.yearIndex}
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                         r.roaPct !== null && r.roaPct < 0
                           ? 'text-[#C81E1E] dark:text-[#FF6961]'
                           : 'text-slate-700 dark:text-slate-300'
@@ -606,26 +637,26 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.roaPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgRoaPct)}
                   </td>
                 </tr>
 
                 {/* Annual Return on Gross CapEx */}
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    <span className="inline-flex items-center">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 sm:py-2.5 px-2.5 sm:px-3 font-medium text-slate-800 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       Return atas Investasi Awal
                       <InfoTooltip
                         term="Return atas Investasi Awal"
                         description="Laba bersih tahun berjalan dibagi total investasi & modal kerja bruto kumulatif hingga tahun tersebut (mengukur pengembalian atas modal awal tanpa efek penyusutan nilai buku)."
                       />
-                    </span>
+                    </div>
                   </td>
                   {report.yearlyRatios.map((r) => (
                     <td
                       key={r.yearIndex}
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                         r.capexReturnPct !== null && r.capexReturnPct < 0
                           ? 'text-[#C81E1E] dark:text-[#FF6961]'
                           : 'text-slate-700 dark:text-slate-300'
@@ -634,31 +665,31 @@ export const FinancialRatiosSection: React.FC<FinancialRatiosSectionProps> = ({
                       {fmtRatioCell(r.capexReturnPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgCapexReturnPct)}
                   </td>
                 </tr>
 
                 {/* Cash Conversion */}
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/45">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-black/[0.06] dark:border-white/[0.08]">
-                    <span className="inline-flex items-center">
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 sm:py-2.5 px-2.5 sm:px-3 font-medium text-slate-800 dark:text-slate-200 border-r border-black/[0.06] dark:border-white/[0.08]">
+                    <div className="w-[110px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                       Rasio Konversi Kas (OCF/EBITDA)
                       <InfoTooltip
                         term="Rasio Konversi Kas"
                         description="Persentase EBITDA yang benar-benar berubah menjadi arus kas operasional bersih setelah pajak dan arus terminal."
                       />
-                    </span>
+                    </div>
                   </td>
                   {report.yearlyRatios.map((r) => (
                     <td
                       key={r.yearIndex}
-                      className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300"
+                      className="py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300"
                     >
                       {fmtRatioCell(r.cashConversionPct)}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
+                  <td className="py-2.5 px-2.5 sm:px-3 text-right font-bold tabular-nums whitespace-nowrap bg-[#EFF6FF]/50 dark:bg-[#102033]/60 text-slate-900 dark:text-white">
                     {fmtRatioCell(summary.avgCashConversionPct)}
                   </td>
                 </tr>

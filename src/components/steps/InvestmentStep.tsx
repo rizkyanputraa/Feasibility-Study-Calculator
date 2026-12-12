@@ -24,6 +24,14 @@ import { CurrencyInput } from '../CurrencyInput';
 import { InfoTooltip } from '../InfoTooltip';
 import { IOSSwitch } from '../IOSSwitch';
 import { StepVisualBanner } from '../StepVisualBanner';
+import { AutoScrollText } from '../AutoScrollText';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AnimatedNumber,
+  CollapsibleContent,
+  IOS_SPRING,
+  SMOOTH_EASE,
+} from '../MotionPrimitives';
 
 interface InvestmentStepProps {
   investments: InvestmentItem[];
@@ -144,6 +152,8 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
         theme="amber"
         metricLabel="Total Modal Dibutuhkan"
         metricValue={formatRupiah(totalCapex + initialWorkingCapital)}
+        metricNumericValue={totalCapex + initialWorkingCapital}
+        metricFormatter={formatRupiah}
         action={
           <button
             type="button"
@@ -230,23 +240,29 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {investments.map((item, idx) => {
-            const sched = schedules[idx];
-            const rawSched = rawSchedules[idx];
-            const itemCurrency = normalizeCurrencyCode(item.currency);
-            const isForeign = itemCurrency !== 'IDR';
-            const itemMeta = CURRENCY_META[itemCurrency];
-            const itemRateToIdr = resolveCurrencyRateToIdr(itemCurrency, rateSource);
-            const itemTotal = sched.investmentOutflowByYear.reduce((a, b) => a + b, 0);
-            const rawItemTotal = rawSched.investmentOutflowByYear.reduce((a, b) => a + b, 0);
-            const itemErrors = errors[item.id] ?? [];
-            const expanded = isItemExpanded(item);
+          <AnimatePresence initial={false}>
+            {investments.map((item, idx) => {
+              const sched = schedules[idx];
+              const rawSched = rawSchedules[idx];
+              const itemCurrency = normalizeCurrencyCode(item.currency);
+              const isForeign = itemCurrency !== 'IDR';
+              const itemMeta = CURRENCY_META[itemCurrency];
+              const itemRateToIdr = resolveCurrencyRateToIdr(itemCurrency, rateSource);
+              const itemTotal = sched.investmentOutflowByYear.reduce((a, b) => a + b, 0);
+              const rawItemTotal = rawSched.investmentOutflowByYear.reduce((a, b) => a + b, 0);
+              const itemErrors = errors[item.id] ?? [];
+              const expanded = isItemExpanded(item);
 
-            return (
-              <div
-                key={item.id}
-                className="ios-surface overflow-hidden transition-colors"
-              >
+              return (
+                <motion.div
+                  key={item.id}
+                  layout="position"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.98 }}
+                  transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+                  className="ios-surface overflow-hidden transition-colors"
+                >
                 {/* Compact Summary Header */}
                 <div className="px-4 py-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3">
                   <button
@@ -260,10 +276,10 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                     </span>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white truncate group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AutoScrollText className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
                           {item.name.trim() || `Item Investasi #${idx + 1}`}
-                        </span>
+                        </AutoScrollText>
                         {itemErrors.length > 0 && (
                           <AlertTriangle
                             className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A] shrink-0"
@@ -271,9 +287,9 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                           />
                         )}
                       </div>
-                      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <AutoScrollText as="p" className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                         {getInvestmentSummaryText(item)}
-                      </p>
+                      </AutoScrollText>
                     </div>
                   </button>
 
@@ -324,7 +340,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                 </div>
 
                 {/* Expanded Body */}
-                {expanded && (
+                <CollapsibleContent isOpen={expanded}>
                   <div className="px-4 pb-5 pt-4 sm:px-5 border-t border-black/[0.06] dark:border-white/[0.08] space-y-5">
                     {itemErrors.length > 0 && (
                       <div className="rounded-[12px] bg-[#FF3B30]/[0.08] border border-[#FF3B30]/25 px-3.5 py-2.5 text-xs text-[#C81E1E] dark:text-[#FF6961]">
@@ -448,13 +464,21 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                     };
                                   })
                                 }
-                                className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-[9px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                className={`relative px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-[9px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                                   active
-                                    ? 'bg-white dark:bg-[#3A3A3C] text-slate-900 dark:text-white shadow-[0_1px_3px_rgba(0,0,0,0.12)]'
+                                    ? 'text-slate-900 dark:text-white'
                                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                               >
-                                {opt.label}
+                                {active && (
+                                  <motion.span
+                                    layoutId={`inv-mode-pill-${item.id}`}
+                                    transition={IOS_SPRING}
+                                    aria-hidden="true"
+                                    className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#3A3A3C] shadow-[0_1px_3px_rgba(0,0,0,0.12)]"
+                                  />
+                                )}
+                                <span className="relative z-10">{opt.label}</span>
                               </button>
                             );
                           })}
@@ -462,7 +486,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                       </div>
                     </div>
 
-                    {item.inputMode === 'unit_price' && (
+                    <CollapsibleContent isOpen={item.inputMode === 'unit_price'}>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-black/[0.05] dark:border-white/[0.06]">
                         <div>
                           <label
@@ -525,7 +549,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                           />
                         </div>
                       </div>
-                    )}
+                    </CollapsibleContent>
 
                     {/* Timing & Depreciation (Flattened 2-Column) */}
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-4 border-t border-black/[0.05] dark:border-white/[0.06]">
@@ -539,35 +563,46 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                               { id: 'upfront', label: 'Sekaligus (Thn 0)' },
                               { id: 'staged', label: 'Bertahap per tahun' },
                             ] as { id: InvestmentTimingMode; label: string }[]
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() =>
-                                updateItem(item.id, (prev) => ({
-                                  ...prev,
-                                  timingMode: opt.id,
-                                  stagedAmounts: ensureMinArrayLength(
-                                    prev.stagedAmounts,
-                                    duration + 1,
-                                    0,
-                                  ),
-                                  stagedQuantities: ensureMinArrayLength(
-                                    prev.stagedQuantities ?? [],
-                                    duration + 1,
-                                    0,
-                                  ),
-                                }))
-                              }
-                              className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-[9px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                                item.timingMode === opt.id
-                                  ? 'bg-white dark:bg-[#3A3A3C] text-slate-900 dark:text-white shadow-[0_1px_3px_rgba(0,0,0,0.12)]'
-                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
+                          ).map((opt) => {
+                            const active = item.timingMode === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  updateItem(item.id, (prev) => ({
+                                    ...prev,
+                                    timingMode: opt.id,
+                                    stagedAmounts: ensureMinArrayLength(
+                                      prev.stagedAmounts,
+                                      duration + 1,
+                                      0,
+                                    ),
+                                    stagedQuantities: ensureMinArrayLength(
+                                      prev.stagedQuantities ?? [],
+                                      duration + 1,
+                                      0,
+                                    ),
+                                  }))
+                                }
+                                className={`relative px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-[9px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                  active
+                                    ? 'text-slate-900 dark:text-white'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                              >
+                                {active && (
+                                  <motion.span
+                                    layoutId={`inv-timing-pill-${item.id}`}
+                                    transition={IOS_SPRING}
+                                    aria-hidden="true"
+                                    className="absolute inset-0 rounded-[9px] bg-white dark:bg-[#3A3A3C] shadow-[0_1px_3px_rgba(0,0,0,0.12)]"
+                                  />
+                                )}
+                                <span className="relative z-10">{opt.label}</span>
+                              </button>
+                            );
+                          })}
                         </div>
 
                         {item.timingMode === 'upfront' &&
@@ -704,12 +739,12 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                     </div>
 
                     {/* Staged Investment Yearly Table */}
-                    {item.timingMode === 'staged' && (
+                    <CollapsibleContent isOpen={item.timingMode === 'staged'}>
                       <div className="pt-2 overflow-x-auto pb-1">
                         <table className="w-full border-collapse text-xs">
                           <thead>
                             <tr className="border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
-                              <th className="py-2 pr-3 text-left font-medium whitespace-nowrap min-w-[130px]">
+                              <th className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 pr-3 text-left font-medium whitespace-nowrap min-w-[130px] border-r border-slate-100 dark:border-white/[0.08]">
                                 Investasi Bertahap
                               </th>
                               {Array.from({ length: duration + 1 }, (_, t) => (
@@ -726,7 +761,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                             {item.inputMode === 'unit_price' ? (
                               <>
                                 <tr>
-                                  <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                                     Jumlah ({item.unitLabel?.trim() || 'unit'})
                                   </td>
                                   {Array.from({ length: duration + 1 }, (_, t) => (
@@ -762,13 +797,13 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                   ))}
                                 </tr>
                                 <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
-                                  <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                  <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
                                     Nominal ({itemCurrency})
                                   </td>
                                   {Array.from({ length: duration + 1 }, (_, t) => (
                                     <td
                                       key={t}
-                                      className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
+                                      className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
                                     >
                                       {formatCurrency(item.stagedAmounts[t] ?? 0, itemCurrency)}
                                     </td>
@@ -778,7 +813,7 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                             ) : (
                               <>
                                 <tr>
-                                  <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                                     {`Nominal (${itemMeta.symbol}${isForeign ? ` ${itemCurrency}` : ''})`}
                                   </td>
                                   {Array.from({ length: duration + 1 }, (_, t) => (
@@ -806,13 +841,13 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                                 </tr>
                                 {isForeign && (
                                   <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
-                                    <td className="py-2 pr-3 font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                    <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 pr-3 font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
                                       Setara Rupiah (1 {itemCurrency} = {formatRupiah(itemRateToIdr)})
                                     </td>
                                     {Array.from({ length: duration + 1 }, (_, t) => (
                                       <td
                                         key={t}
-                                        className="py-2 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap"
+                                        className="py-2 px-3 text-right tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap"
                                       >
                                         {formatRupiah((item.stagedAmounts[t] ?? 0) * itemRateToIdr)}
                                       </td>
@@ -824,12 +859,13 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
                           </tbody>
                         </table>
                       </div>
-                    )}
+                    </CollapsibleContent>
                   </div>
-                )}
-              </div>
+                </CollapsibleContent>
+              </motion.div>
             );
           })}
+          </AnimatePresence>
 
           {/* Investment Summary Strip */}
           <div className="ios-surface p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
@@ -837,16 +873,22 @@ export const InvestmentStep: React.FC<InvestmentStepProps> = ({
               <span className="text-xs text-slate-500 dark:text-slate-400 block">
                 Total Investasi Aset + Modal Kerja
               </span>
-              <span className="text-base font-bold font-mono tabular-nums text-[#1C1C1E] dark:text-white">
-                {formatRupiah(totalCapex + initialWorkingCapital)}
+              <span className="text-base font-bold font-kpi text-[#1C1C1E] dark:text-white">
+                <AnimatedNumber
+                  value={totalCapex + initialWorkingCapital}
+                  format={(v) => formatRupiah(v)}
+                />
               </span>
             </div>
             <div className="text-right">
               <span className="text-xs text-slate-500 dark:text-slate-400 block">
                 Estimasi Penyusutan Tahun 1
               </span>
-              <span className="text-base font-bold font-mono tabular-nums text-[#1C1C1E] dark:text-white">
-                {formatRupiah(totalAnnualDepYear1)} / thn
+              <span className="text-base font-bold font-kpi text-[#1C1C1E] dark:text-white">
+                <AnimatedNumber
+                  value={totalAnnualDepYear1}
+                  format={(v) => `${formatRupiah(v)} / thn`}
+                />
               </span>
             </div>
           </div>

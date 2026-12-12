@@ -19,6 +19,8 @@ import {
 } from '../utils/feasibilityEngine';
 import { formatDisplayCurrency, formatIndex, formatPercent } from '../utils/formatters';
 import { InfoTooltip } from './InfoTooltip';
+import { AutoScrollText } from './AutoScrollText';
+import { AnimatedNumber } from './MotionPrimitives';
 
 interface ScenarioComparisonSectionProps {
   state: ProjectState;
@@ -184,31 +186,31 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                 <span className="text-xs text-slate-500 dark:text-slate-400 block">
                   Net Present Value (NPV)
                 </span>
-                <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {fmtMoney(sRes.npv)}
+                <span className="text-lg sm:text-xl font-bold font-kpi text-slate-900 dark:text-white">
+                  <AnimatedNumber value={sRes.npv} format={(v) => fmtMoney(v)} />
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08] text-xs sm:text-sm">
                 <div>
                   <span className="text-xs text-slate-500 dark:text-slate-400 block">IRR</span>
-                  <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
-                    {sRes.irr.value !== null ? formatPercent(sRes.irr.value, 1) : '—'}
+                  <span className="font-kpi font-semibold text-slate-900 dark:text-white">
+                    <AnimatedNumber value={sRes.irr.value} format={(v) => formatPercent(v, 1)} />
                   </span>
                 </div>
                 <div>
                   <span className="text-xs text-slate-500 dark:text-slate-400 block">PI</span>
-                  <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
-                    {formatIndex(sRes.pi)}
+                  <span className="font-kpi font-semibold text-slate-900 dark:text-white">
+                    <AnimatedNumber value={sRes.pi} format={(v) => formatIndex(v)} />
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-xs text-slate-500 dark:text-slate-400 block">Payback</span>
-                  <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white truncate block">
+                  <AutoScrollText className="font-kpi font-semibold text-slate-900 dark:text-white">
                     {sRes.simplePayback.achieved
                       ? `${sRes.simplePayback.years}t ${sRes.simplePayback.months}b`
                       : 'Tidak'}
-                  </span>
+                  </AutoScrollText>
                 </div>
               </div>
 
@@ -229,7 +231,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                     onChange={(e) =>
                       updateScenarioDelta(config.key, 'revenueDeltaPct', e.target.value)
                     }
-                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs sm:text-sm font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
+                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs sm:text-sm font-kpi text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
                   />
                 </div>
                 <div>
@@ -247,7 +249,7 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                     onChange={(e) =>
                       updateScenarioDelta(config.key, 'opexDeltaPct', e.target.value)
                     }
-                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs sm:text-sm font-mono tabular-nums text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
+                    className="w-full rounded-lg border border-black/[0.08] dark:border-white/[0.12] bg-white/90 dark:bg-[#1C1C1E] px-2.5 py-1.5 text-xs sm:text-sm font-kpi text-slate-900 dark:text-white disabled:opacity-60 focus:outline-none focus:border-[#007AFF]"
                   />
                 </div>
               </div>
@@ -262,13 +264,15 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
           <table className="w-full border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
-                <th className="py-2.5 px-3 text-left font-semibold whitespace-nowrap">
-                  Indikator
+                <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold border-r border-slate-200 dark:border-white/[0.1]">
+                  <div className="w-[104px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug">
+                    Indikator
+                  </div>
                 </th>
                 {comparisons.map(({ config }) => (
                   <th
                     key={config.key}
-                    className="py-2.5 px-3 text-right font-semibold whitespace-nowrap"
+                    className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap"
                   >
                     {config.label}
                   </th>
@@ -277,13 +281,15 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
               <tr>
-                <td className="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                  Asumsi Pendapatan / Biaya
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[104px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Asumsi Pendapatan / Biaya
+                  </div>
                 </td>
                 {comparisons.map(({ config }) => (
                   <td
                     key={config.key}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
                   >
                     {config.revenueDeltaPct >= 0 ? `+${config.revenueDeltaPct}%` : `${config.revenueDeltaPct}%`}{' '}
                     /{' '}
@@ -292,13 +298,15 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                 ))}
               </tr>
               <tr>
-                <td className="py-2 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                  Net Present Value (NPV)
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 font-semibold text-slate-900 dark:text-white border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[104px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Net Present Value (NPV)
+                  </div>
                 </td>
                 {comparisons.map(({ config, result: sRes }) => (
                   <td
                     key={config.key}
-                    className={`py-2 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                    className={`py-2 px-2.5 sm:px-3 text-right tabular-nums font-semibold whitespace-nowrap ${
                       sRes.npv > 0
                         ? 'text-[#15803D] dark:text-[#30D158]'
                         : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -309,63 +317,73 @@ export const ScenarioComparisonSection: React.FC<ScenarioComparisonSectionProps>
                 ))}
               </tr>
               <tr>
-                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                  IRR
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[104px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    IRR
+                  </div>
                 </td>
                 {comparisons.map(({ config, result: sRes }) => (
                   <td
                     key={config.key}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                   >
                     {sRes.irr.value !== null ? formatPercent(sRes.irr.value) : 'Tidak ditemukan'}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                  Payback Sederhana
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[104px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Payback Sederhana
+                  </div>
                 </td>
                 {comparisons.map(({ config, result: sRes }) => (
                   <td
                     key={config.key}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                   >
                     {sRes.simplePayback.formatted}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                  Payback Terdiskonto
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[104px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Payback Terdiskonto
+                  </div>
                 </td>
                 {comparisons.map(({ config, result: sRes }) => (
                   <td
                     key={config.key}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                   >
                     {sRes.discountedPayback.formatted}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                  Profitability Index (PI)
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[104px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Profitability Index (PI)
+                  </div>
                 </td>
                 {comparisons.map(({ config, result: sRes }) => (
                   <td
                     key={config.key}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                   >
                     {formatIndex(sRes.pi)}
                   </td>
                 ))}
               </tr>
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70">
-                <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                  Status Kelayakan
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 font-semibold text-slate-900 dark:text-white border-r border-slate-200 dark:border-white/[0.1]">
+                  <div className="w-[104px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Status Kelayakan
+                  </div>
                 </td>
                 {comparisons.map(({ config, result: sRes }) => (
-                  <td key={config.key} className="py-2.5 px-3 text-right whitespace-nowrap">
+                  <td key={config.key} className="py-2.5 px-2.5 sm:px-3 text-right whitespace-nowrap">
                     <span
                       className={`inline-block text-xs font-bold px-2 py-0.5 rounded-md ${
                         sRes.overallFeasible

@@ -1910,34 +1910,137 @@ test('computeBreakEvenAndSwitching computes accurate BEP, unit BEP, and NPV=0 sw
   assert.equal(unitReport.unitSummary.unitLabel, 'kg');
   assert.ok((unitReport.unitSummary.bepEbitdaVolume ?? 0) > 0);
 
-  // Verify switching values satisfy NPV ≈ 0 when applied back to calculateFeasibility
+  // Verify switching values satisfy NPV ≈ 0, IRR ≈ WACC, and PI ≈ 1.00 across all 3 criteria
   const revSwitch = report.switchingValues.find((s) => s.key === 'revenue');
   assert.ok(revSwitch && revSwitch.status === 'found' && revSwitch.deltaPct !== null);
-  const revAtSwitch = calculateFeasibility(sample, {
-    revenueMultiplier: 1 + revSwitch.deltaPct / 100,
+  assert.ok(revSwitch.criteria.npv.status === 'found' && revSwitch.criteria.npv.deltaPct !== null);
+  assert.ok(revSwitch.criteria.irr.status === 'found' && revSwitch.criteria.irr.deltaPct !== null);
+  assert.ok(revSwitch.criteria.pi.status === 'found' && revSwitch.criteria.pi.deltaPct !== null);
+
+  const revAtNpv = calculateFeasibility(sample, {
+    revenueMultiplier: 1 + revSwitch.criteria.npv.deltaPct / 100,
   });
-  assert.ok(Math.abs(revAtSwitch.npv) < 5_000, `Expected NPV near 0 at revenue switch, got ${revAtSwitch.npv}`);
+  assert.ok(Math.abs(revAtNpv.npv) < 5_000, `Expected NPV near 0 at revenue switch, got ${revAtNpv.npv}`);
+
+  const revAtIrr = calculateFeasibility(sample, {
+    revenueMultiplier: 1 + revSwitch.criteria.irr.deltaPct / 100,
+  });
+  assert.ok(
+    revAtIrr.irr.value !== null && Math.abs(revAtIrr.irr.value - sample.general.discountRate) < 0.02,
+    `Expected IRR near WACC at revenue IRR switch, got ${revAtIrr.irr.value}`,
+  );
+
+  const revAtPi = calculateFeasibility(sample, {
+    revenueMultiplier: 1 + revSwitch.criteria.pi.deltaPct / 100,
+  });
+  assert.ok(
+    revAtPi.pi !== null && Math.abs(revAtPi.pi - 1) < 0.005,
+    `Expected PI near 1.00 at revenue PI switch, got ${revAtPi.pi}`,
+  );
 
   const opexSwitch = report.switchingValues.find((s) => s.key === 'opex');
   assert.ok(opexSwitch && opexSwitch.status === 'found' && opexSwitch.deltaPct !== null);
   const opexAtSwitch = calculateFeasibility(sample, {
-    opexMultiplier: 1 + opexSwitch.deltaPct / 100,
+    opexMultiplier: 1 + opexSwitch.criteria.npv.deltaPct! / 100,
   });
   assert.ok(Math.abs(opexAtSwitch.npv) < 5_000, `Expected NPV near 0 at opex switch, got ${opexAtSwitch.npv}`);
 
   const capexSwitch = report.switchingValues.find((s) => s.key === 'capex');
   assert.ok(capexSwitch && capexSwitch.status === 'found' && capexSwitch.deltaPct !== null);
   const capexAtSwitch = calculateFeasibility(sample, {
-    capexMultiplier: 1 + capexSwitch.deltaPct / 100,
+    capexMultiplier: 1 + capexSwitch.criteria.pi.deltaPct! / 100,
   });
-  assert.ok(Math.abs(capexAtSwitch.npv) < 5_000, `Expected NPV near 0 at capex switch, got ${capexAtSwitch.npv}`);
+  assert.ok(
+    capexAtSwitch.pi !== null && Math.abs(capexAtSwitch.pi - 1) < 0.005,
+    `Expected PI near 1.00 at capex switch, got ${capexAtSwitch.pi}`,
+  );
 
   const waccSwitch = report.switchingValues.find((s) => s.key === 'wacc');
   assert.ok(waccSwitch && waccSwitch.status === 'found' && waccSwitch.thresholdValuePct !== null);
   const waccAtSwitch = calculateFeasibility(sample, {
-    discountRateOverridePct: waccSwitch.thresholdValuePct,
+    discountRateOverridePct: waccSwitch.criteria.npv.thresholdValuePct!,
   });
   assert.ok(Math.abs(waccAtSwitch.npv) < 5_000, `Expected NPV near 0 at WACC switch, got ${waccAtSwitch.npv}`);
+  assert.ok(
+    waccSwitch.criteria.irr.status === 'found' &&
+      baseResult.irr.value !== null &&
+      Math.abs(waccSwitch.criteria.irr.thresholdValuePct! - baseResult.irr.value) < 0.02,
+  );
+  const waccAtPi = calculateFeasibility(sample, {
+    discountRateOverridePct: waccSwitch.criteria.pi.thresholdValuePct!,
+  });
+  assert.ok(waccAtPi.pi !== null && Math.abs(waccAtPi.pi - 1) < 0.005);
+
+  // Custom stricter targets: Target IRR = WACC + 4%, Target PI = 1.20x
+  const strictReport = computeBreakEvenAndSwitching(sample, baseResult, {
+    targetNpv: 0,
+    targetIrrPct: sample.general.discountRate + 4,
+    targetPi: 1.2,
+  });
+  const strictRev = strictReport.switchingValues.find((s) => s.key === 'revenue')!;
+  const strictCapex = strictReport.switchingValues.find((s) => s.key === 'capex')!;
+  const strictWacc = strictReport.switchingValues.find((s) => s.key === 'wacc')!;
+
+  // Stricter IRR & PI targets must leave strictly smaller safety tolerance than NPV=0
+  assert.ok(
+    strictRev.criteria.irr.deltaPct! > strictRev.criteria.npv.deltaPct!,
+    'Higher IRR target must tighten revenue drop tolerance',
+  );
+  assert.ok(
+    strictRev.criteria.pi.deltaPct! > strictRev.criteria.npv.deltaPct!,
+    'Higher PI target must tighten revenue drop tolerance',
+  );
+  assert.ok(
+    strictCapex.criteria.pi.deltaPct! < strictCapex.criteria.npv.deltaPct!,
+    'Higher PI target must tighten CapEx rise tolerance',
+  );
+  assert.ok(!strictCapex.bindingCriteria.includes('npv'), 'NPV=0 should not be binding under strict IRR/PI targets');
+
+  const strictRevAtIrr = calculateFeasibility(sample, {
+    revenueMultiplier: 1 + strictRev.criteria.irr.deltaPct! / 100,
+  });
+  assert.ok(
+    strictRevAtIrr.irr.value !== null &&
+      Math.abs(strictRevAtIrr.irr.value - (sample.general.discountRate + 4)) < 0.05,
+  );
+
+  const strictCapexAtPi = calculateFeasibility(sample, {
+    capexMultiplier: 1 + strictCapex.criteria.pi.deltaPct! / 100,
+  });
+  assert.ok(strictCapexAtPi.pi !== null && Math.abs(strictCapexAtPi.pi - 1.2) < 0.01);
+
+  if (baseResult.irr.value !== null) {
+    assert.ok(
+      Math.abs(strictWacc.criteria.irr.thresholdValuePct! - (baseResult.irr.value - 4)) < 0.02,
+      'WACC IRR ceiling must reflect the 4% spread above WACC',
+    );
+  }
+
+  // Edge case: zero investment & zero working capital -> PI is not_applicable, NPV & IRR still solve safely
+  const zeroInvProject: ProjectState = {
+    ...sample,
+    general: {
+      ...sample.general,
+      initialWorkingCapital: 0,
+    },
+    investments: [],
+  };
+  const zeroInvReport = computeBreakEvenAndSwitching(zeroInvProject);
+  const zeroInvRev = zeroInvReport.switchingValues.find((s) => s.key === 'revenue')!;
+  assert.equal(zeroInvRev.criteria.pi.status, 'not_applicable');
+  assert.equal(zeroInvRev.criteria.npv.status, 'found');
+
+  // Edge case: zero investment, zero working capital, and zero opex -> both PI & IRR WACC ceiling are not_applicable, NPV is always_feasible
+  const pureInflowProject: ProjectState = {
+    ...zeroInvProject,
+    opex: [],
+  };
+  const pureInflowReport = computeBreakEvenAndSwitching(pureInflowProject);
+  const pureInflowRev = pureInflowReport.switchingValues.find((s) => s.key === 'revenue')!;
+  const pureInflowWacc = pureInflowReport.switchingValues.find((s) => s.key === 'wacc')!;
+  assert.equal(pureInflowRev.criteria.pi.status, 'not_applicable');
+  assert.equal(pureInflowRev.criteria.npv.status, 'always_feasible');
+  assert.equal(pureInflowWacc.criteria.irr.status, 'not_applicable');
 });
 
 test('computeTornadoAnalysis and computeSensitivityMatrix2D produce valid sorted outputs', () => {

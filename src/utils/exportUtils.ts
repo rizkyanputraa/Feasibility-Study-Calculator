@@ -742,7 +742,12 @@ function addSectionHeader(doc: jsPDF, title: string, marginX: number, contentWid
   return y + 7;
 }
 
-function formatSwitchingBadge(item: SwitchingValueItem): string {
+function formatSwitchingBadge(item: {
+  key: SwitchingValueItem['key'];
+  status: SwitchingValueItem['status'];
+  deltaPct: number | null;
+  thresholdValuePct: number | null;
+}): string {
   if (item.status === 'not_applicable') return 'N/A';
   if (item.status === 'never_feasible') return 'Di luar rentang';
   if (item.status === 'always_feasible') {
@@ -1663,7 +1668,7 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   doc.addPage();
   let bepY = addSectionHeader(
     doc,
-    'Analisis Titik Impas (BEP), Margin of Safety & Switching Value (NPV = 0)',
+    'Analisis Titik Impas (BEP), Margin of Safety & Switching Value (NPV, IRR & PI)',
     marginX,
     contentWidth,
     14,
@@ -1731,45 +1736,60 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     bepY += 2;
   }
 
-  // Switching Values Table (NPV = 0)
+  // Switching Values Table (NPV, IRR & Profitability Index)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text('1. Batas Aman Kelayakan (Switching Value pada NPV = Rp 0)', marginX, bepY);
+  doc.text('1. Batas Aman Kelayakan (Switching Value: NPV, IRR & Profitability Index)', marginX, bepY);
 
+  const waccLabel = formatPercent(state.general.discountRate, 1);
   autoTable(doc, {
     startY: bepY + 2,
     margin: { left: marginX, right: marginX },
-    head: [['Variabel Pengujian', 'Basis Saat Ini', 'Ambang Kritis (NPV = 0)', 'Interpretasi Ketahanan']],
+    head: [[
+      'Variabel Pengujian',
+      'Basis',
+      'Sisi NPV (= 0)',
+      `Sisi IRR (= ${waccLabel})`,
+      'Sisi PI (= 1,00x)',
+      'Batas Terketat & Interpretasi',
+    ]],
     body: bepReport.switchingValues.map((sw) => [
       sanitizePdfAscii(sw.label),
       sanitizePdfAscii(sw.baselineDisplay),
-      sanitizePdfAscii(formatSwitchingBadge(sw)),
+      sanitizePdfAscii(formatSwitchingBadge({ key: sw.key, ...sw.criteria.npv })),
+      sanitizePdfAscii(formatSwitchingBadge({ key: sw.key, ...sw.criteria.irr })),
+      sanitizePdfAscii(formatSwitchingBadge({ key: sw.key, ...sw.criteria.pi })),
       sanitizePdfAscii(sw.interpretation),
     ]),
     theme: 'striped',
-    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 7.8, cellPadding: 2 },
-    bodyStyles: { fontSize: 7.7, textColor: [15, 23, 42], cellPadding: 2 },
+    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 7.5, cellPadding: 2 },
+    bodyStyles: { fontSize: 7.5, textColor: [15, 23, 42], cellPadding: 2 },
     columnStyles: {
-      0: { cellWidth: 58, fontStyle: 'bold' },
-      1: { cellWidth: 32, halign: 'right' },
-      2: { cellWidth: 42, halign: 'right', fontStyle: 'bold' },
-      3: { cellWidth: contentWidth - 132 },
+      0: { cellWidth: 44, fontStyle: 'bold' },
+      1: { cellWidth: 24, halign: 'right' },
+      2: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+      3: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
+      4: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+      5: { cellWidth: contentWidth - 154 },
     },
     didParseCell: (data) => {
-      if (data.section === 'head' && (data.column.index === 1 || data.column.index === 2)) {
+      if (data.section === 'head' && data.column.index >= 1 && data.column.index <= 4) {
         data.cell.styles.halign = 'right';
       }
-      if (data.section === 'body' && data.column.index === 2) {
+      if (data.section === 'body' && data.column.index >= 2 && data.column.index <= 4) {
         const sw = bepReport.switchingValues[data.row.index];
-        const isSafe =
-          sw &&
-          (sw.status === 'always_feasible' ||
-            (sw.status === 'found' &&
-              sw.deltaPct !== null &&
-              ((sw.key === 'revenue' && sw.deltaPct < 0) || (sw.key !== 'revenue' && sw.deltaPct > 0))));
-        if (sw?.status !== 'not_applicable') {
-          data.cell.styles.textColor = isSafe ? [21, 128, 61] : [185, 28, 28];
+        if (!sw) return;
+        const crit =
+          data.column.index === 2
+            ? sw.criteria.npv
+            : data.column.index === 3
+              ? sw.criteria.irr
+              : sw.criteria.pi;
+        if (crit.status !== 'not_applicable') {
+          data.cell.styles.textColor = crit.isSafeBuffer ? [21, 128, 61] : [185, 28, 28];
+        } else {
+          data.cell.styles.textColor = [100, 116, 139];
         }
       }
     },

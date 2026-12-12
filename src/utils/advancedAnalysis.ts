@@ -31,16 +31,48 @@ export type SwitchingStatus =
   | 'never_feasible'
   | 'not_applicable';
 
+export type SwitchingCriterionKey = 'npv' | 'irr' | 'pi';
+
+export interface SwitchingTargets {
+  /** Target minimal NPV (dalam IDR), default 0 */
+  targetNpv?: number;
+  /** Target minimal IRR (%), default WACC proyek */
+  targetIrrPct?: number;
+  /** Target minimal Profitability Index (x), default 1.0 */
+  targetPi?: number;
+}
+
+export interface SwitchingCriterionThreshold {
+  criterion: SwitchingCriterionKey;
+  label: string;
+  targetDisplay: string;
+  status: SwitchingStatus;
+  /** Percentage delta from base case (e.g., -22.5 means -22.5%, +34.1 means +34.1%). For WACC, headroom in percentage points. */
+  deltaPct: number | null;
+  /** For WACC, exact maximum WACC %; for others, resulting multiplier % (e.g. 77.5% of baseline) */
+  thresholdValuePct: number | null;
+  isSafeBuffer: boolean;
+  interpretation: string;
+}
+
 export interface SwitchingValueItem {
   key: 'revenue' | 'opex' | 'capex' | 'wacc';
   label: string;
   status: SwitchingStatus;
-  /** Percentage delta from base case (e.g., -22.5 means -22.5%, +34.1 means +34.1%). For WACC, this is headroom (maxWacc - currentWacc). */
+  /** Binding (strictest) percentage delta from base case. For WACC, headroom (maxWacc - currentWacc). */
   deltaPct: number | null;
-  /** For WACC, the exact maximum WACC %; for others, the resulting multiplier % (e.g. 77.5% of baseline) */
+  /** For WACC, the exact binding maximum WACC %; for others, the resulting multiplier % (e.g. 77.5% of baseline) */
   thresholdValuePct: number | null;
   baselineDisplay: string;
   interpretation: string;
+  /** Breakdown batas aman untuk masing-masing sisi: NPV, IRR, dan Profitability Index */
+  criteria: {
+    npv: SwitchingCriterionThreshold;
+    irr: SwitchingCriterionThreshold;
+    pi: SwitchingCriterionThreshold;
+  };
+  /** Kriteria yang menjadi pembatas terketat (atau seluruhnya jika serempak) */
+  bindingCriteria: SwitchingCriterionKey[];
 }
 
 export interface BreakEvenAndSwitchingReport {
@@ -51,23 +83,34 @@ export interface BreakEvenAndSwitchingReport {
   avgMarginOfSafetyEbitdaPct: number | null;
   avgMarginOfSafetyEbitPct: number | null;
   unitSummary: UnitBreakEvenSummary | null;
+  switchingTargets: {
+    targetNpv: number;
+    targetIrrPct: number;
+    targetPi: number;
+  };
   switchingValues: SwitchingValueItem[];
 }
 
-function solveBisection(
-  fn: (x: number) => number,
+function solveBisectionNullable(
+  fn: (x: number) => number | null,
   lo: number,
   hi: number,
-  iterations = 52,
+  iterations = 50,
 ): number {
   let a = lo;
   let b = hi;
   let fa = fn(a);
+  if (fa === null || !Number.isFinite(fa)) {
+    return (a + b) / 2;
+  }
 
   for (let i = 0; i < iterations; i++) {
     const mid = (a + b) / 2;
     const fmid = fn(mid);
-    if (Math.abs(fmid) < 1e-4 || Math.abs(b - a) < 1e-7) {
+    if (fmid === null || !Number.isFinite(fmid)) {
+      return mid;
+    }
+    if (Math.abs(fmid) < 1e-5 || Math.abs(b - a) < 1e-7) {
       return mid;
     }
     if ((fa >= 0 && fmid >= 0) || (fa < 0 && fmid < 0)) {
@@ -80,11 +123,413 @@ function solveBisection(
   return (a + b) / 2;
 }
 
+function formatCriterionLabel(criterion: SwitchingCriterionKey): string {
+  if (criterion === 'npv') return 'NPV';
+  if (criterion === 'irr') return 'IRR';
+  return 'PI';
+}
+
+function formatTargetSummary(
+  criterion: SwitchingCriterionKey,
+  targetNpv: number,
+  targetIrrPct: number,
+  targetPi: number,
+  isWaccVariable = false,
+  currentWacc = 0,
+): string {
+  if (criterion === 'npv') {
+    if (Math.abs(targetNpv) < 1) return 'NPV = Rp 0';
+    const compact = Math.abs(targetNpv) >= 1_000_000_000
+      ? `Rp ${(targetNpv / 1_000_000_000).toFixed(1).replace('.', ',')} M`
+      : Math.abs(targetNpv) >= 1_000_000
+        ? `Rp ${(targetNpv / 1_000_000).toFixed(1).replace('.', ',')} Jt`
+        : `Rp ${Math.round(targetNpv).toLocaleString('id-ID')}`;
+    return `NPV = ${compact}`;
+  }
+  if (criterion === 'irr') {
+    if (isWaccVariable) {
+      const margin = Math.max(0, targetIrrPct - currentWacc);
+      return margin > 0.05
+        ? `IRR >= WACC + ${margin.toFixed(1).replace('.', ',')}%`
+        : 'IRR = WACC';
+    }
+    return `IRR = ${targetIrrPct.toFixed(1).replace('.', ',')}%`;
+  }
+  return `PI = ${targetPi.toFixed(2).replace('.', ',')}x`;
+}
+
+function formatPctComma(val: number, decimals = 1): string {
+  return `${val.toFixed(decimals).replace('.', ',')}%`;
+}
+
+function computeIsSafeBuffer(
+  key: SwitchingValueItem['key'],
+  status: SwitchingStatus,
+  deltaPct: number | null,
+): boolean {
+  if (status === 'always_feasible') return true;
+  if (status !== 'found' || deltaPct === null) return false;
+  return key === 'revenue' ? deltaPct < 0 : deltaPct > 0;
+}
+
+function buildCriterionInterpretation(
+  key: SwitchingValueItem['key'],
+  targetDisplay: string,
+  status: SwitchingStatus,
+  deltaPct: number | null,
+  thresholdValuePct: number | null,
+  baselineWaccPct: number,
+): string {
+  if (status === 'not_applicable') {
+    if (key === 'opex') return 'Tidak ada item biaya operasional tetap untuk diuji.';
+    if (key === 'capex') return 'Tidak ada item investasi/CapEx yang tercatat untuk diuji.';
+    return `Kriteria ${targetDisplay} tidak terdefinisi pada struktur arus kas ini.`;
+  }
+
+  if (status === 'always_feasible') {
+    if (key === 'revenue') {
+      return `Tetap memenuhi ${targetDisplay} bahkan jika pendapatan turun hingga 100%.`;
+    }
+    if (key === 'wacc') {
+      return `Tetap memenuhi ${targetDisplay} bahkan hingga tingkat diskonto/WACC > 300%.`;
+    }
+    if (key === 'opex') {
+      return `Tetap memenuhi ${targetDisplay} hingga kenaikan biaya operasional +400%.`;
+    }
+    return `Tetap memenuhi ${targetDisplay} hingga kenaikan belanja modal (CapEx) +400%.`;
+  }
+
+  if (status === 'never_feasible') {
+    if (key === 'revenue') {
+      return `Pendapatan perlu naik lebih dari +400% untuk mencapai ${targetDisplay}.`;
+    }
+    if (key === 'wacc') {
+      return `Pada tingkat diskonto 0% sekalipun, proyek belum mencapai ${targetDisplay}.`;
+    }
+    if (key === 'opex') {
+      return `Meskipun biaya operasional ditekan hingga 0%, belum mencapai ${targetDisplay}.`;
+    }
+    return `Meskipun CapEx ditekan mendekati Rp 0, belum cukup memenuhi ${targetDisplay}.`;
+  }
+
+  if (key === 'wacc' && thresholdValuePct !== null && deltaPct !== null) {
+    return deltaPct >= 0
+      ? `WACC masih aman naik hingga ${formatPctComma(thresholdValuePct)} (+${formatPctComma(deltaPct)} dari ${formatPctComma(baselineWaccPct)}) sebelum menyentuh ${targetDisplay}.`
+      : `Agar memenuhi ${targetDisplay}, WACC maksimal harus di bawah ${formatPctComma(thresholdValuePct)}.`;
+  }
+
+  if (deltaPct !== null) {
+    if (key === 'revenue') {
+      return deltaPct < 0
+        ? `Pendapatan masih aman turun hingga ${formatPctComma(Math.abs(deltaPct))} sebelum menyentuh ${targetDisplay}.`
+        : `Pendapatan harus naik minimal +${formatPctComma(deltaPct)} agar mencapai ${targetDisplay}.`;
+    }
+    if (key === 'opex') {
+      return deltaPct >= 0
+        ? `Biaya operasional boleh membengkak hingga +${formatPctComma(deltaPct)} sebelum menyentuh ${targetDisplay}.`
+        : `Biaya operasional perlu dihemat minimal ${formatPctComma(Math.abs(deltaPct))} agar mencapai ${targetDisplay}.`;
+    }
+    return deltaPct >= 0
+      ? `Belanja modal (CapEx) boleh naik hingga +${formatPctComma(deltaPct)} sebelum menyentuh ${targetDisplay}.`
+      : `Belanja modal (CapEx) perlu diefisienkan minimal ${formatPctComma(Math.abs(deltaPct))} agar mencapai ${targetDisplay}.`;
+  }
+
+  return '-';
+}
+
+interface BracketSolveResult {
+  status: SwitchingStatus;
+  rootValue: number | null;
+}
+
+/**
+ * Solves `evalDiff(x) = 0` over `[minX, maxX]` starting from `startX`,
+ * safely handling regions where IRR or PI may return null.
+ */
+function solveScalarCriterion(params: {
+  evalDiff: (x: number) => number | null;
+  startX: number;
+  minX: number;
+  maxX: number;
+  direction: 'increasing' | 'decreasing';
+  downGrid: number[];
+  upGrid: number[];
+}): BracketSolveResult {
+  const { evalDiff, startX, minX, maxX, direction, downGrid, upGrid } = params;
+  const cache = new Map<number, number | null>();
+  const sample = (x: number): number | null => {
+    const key = Number(x.toFixed(8));
+    if (cache.has(key)) return cache.get(key)!;
+    const val = evalDiff(x);
+    const normalized = val !== null && Number.isFinite(val) ? val : null;
+    cache.set(key, normalized);
+    return normalized;
+  };
+
+  const scanOrderedGrid = (grid: number[]): BracketSolveResult | null => {
+    for (let i = 1; i < grid.length; i++) {
+      const prevX = grid[i - 1];
+      const currX = grid[i];
+      const prevD = sample(prevX);
+      const currD = sample(currX);
+
+      if (prevD !== null && currD !== null) {
+        if ((prevD >= 0 && currD < 0) || (prevD < 0 && currD >= 0)) {
+          const lo = Math.min(prevX, currX);
+          const hi = Math.max(prevX, currX);
+          return { status: 'found', rootValue: solveBisectionNullable(sample, lo, hi) };
+        }
+      } else if (prevD !== null && currD === null) {
+        // Transition from valid region into null domain (e.g. IRR no_sign_change)
+        const steps = 24;
+        let lastValidX = prevX;
+        let lastValidD = prevD;
+        for (let s = 1; s <= steps; s++) {
+          const testX = prevX + ((currX - prevX) * s) / steps;
+          const testD = sample(testX);
+          if (testD !== null) {
+            if ((lastValidD >= 0 && testD < 0) || (lastValidD < 0 && testD >= 0)) {
+              const lo = Math.min(lastValidX, testX);
+              const hi = Math.max(lastValidX, testX);
+              return { status: 'found', rootValue: solveBisectionNullable(sample, lo, hi) };
+            }
+            lastValidX = testX;
+            lastValidD = testD;
+          } else {
+            break;
+          }
+        }
+      } else if (prevD === null && currD !== null) {
+        // Transition from null domain into valid region
+        const steps = 24;
+        let firstValidX = currX;
+        let firstValidD = currD;
+        for (let s = steps - 1; s >= 0; s--) {
+          const testX = prevX + ((currX - prevX) * s) / steps;
+          const testD = sample(testX);
+          if (testD !== null) {
+            if ((firstValidD >= 0 && testD < 0) || (firstValidD < 0 && testD >= 0)) {
+              const lo = Math.min(firstValidX, testX);
+              const hi = Math.max(firstValidX, testX);
+              return { status: 'found', rootValue: solveBisectionNullable(sample, lo, hi) };
+            }
+            firstValidX = testX;
+            firstValidD = testD;
+          } else {
+            break;
+          }
+        }
+        // If metric entered valid domain already feasible (e.g. jumped from -Inf/null straight >= 0)
+        if (firstValidD >= 0) {
+          return { status: 'found', rootValue: firstValidX };
+        }
+      }
+    }
+    return null;
+  };
+
+  const baseD = sample(startX);
+  const fullChecks = [minX, startX, (minX + maxX) / 2, maxX];
+  const checkAnyValid = (): boolean => {
+    for (const x of fullChecks) {
+      if (sample(x) !== null) return true;
+    }
+    for (const x of downGrid) {
+      if (sample(x) !== null) return true;
+    }
+    for (const x of upGrid) {
+      if (sample(x) !== null) return true;
+    }
+    return false;
+  };
+
+  if (direction === 'increasing') {
+    if (baseD !== null && baseD >= 0) {
+      const hit = scanOrderedGrid(downGrid);
+      if (hit) return hit;
+      const minD = sample(minX);
+      if (minD !== null && minD >= 0) {
+        return { status: 'always_feasible', rootValue: minX };
+      }
+      return checkAnyValid()
+        ? { status: 'never_feasible', rootValue: null }
+        : { status: 'not_applicable', rootValue: null };
+    }
+    // Base is unfeasible (< 0) or null -> scan upward toward maxX first
+    const hitUp = scanOrderedGrid(upGrid);
+    if (hitUp) return hitUp;
+    // Also verify downward in case non-monotonic
+    const hitDown = scanOrderedGrid(downGrid);
+    if (hitDown) return hitDown;
+    return checkAnyValid()
+      ? { status: 'never_feasible', rootValue: null }
+      : { status: 'not_applicable', rootValue: null };
+  }
+
+  // direction === 'decreasing'
+  if (baseD !== null && baseD >= 0) {
+    const hit = scanOrderedGrid(upGrid);
+    if (hit) return hit;
+    const maxD = sample(maxX);
+    if (maxD !== null && maxD >= 0) {
+      return { status: 'always_feasible', rootValue: maxX };
+    }
+    return checkAnyValid()
+      ? { status: 'never_feasible', rootValue: null }
+      : { status: 'not_applicable', rootValue: null };
+  }
+
+  const hitDown = scanOrderedGrid(downGrid);
+  if (hitDown) return hitDown;
+  const hitUp = scanOrderedGrid(upGrid);
+  if (hitUp) return hitUp;
+  return checkAnyValid()
+    ? { status: 'never_feasible', rootValue: null }
+    : { status: 'not_applicable', rootValue: null };
+}
+
+function aggregateSwitchingCriteria(params: {
+  key: SwitchingValueItem['key'];
+  label: string;
+  baselineDisplay: string;
+  baselineWaccPct: number;
+  direction: 'increasing' | 'decreasing';
+  criteria: {
+    npv: SwitchingCriterionThreshold;
+    irr: SwitchingCriterionThreshold;
+    pi: SwitchingCriterionThreshold;
+  };
+}): SwitchingValueItem {
+  const { key, label, baselineDisplay, baselineWaccPct, direction, criteria } = params;
+  const allList = [criteria.npv, criteria.irr, criteria.pi];
+  const applicable = allList.filter((c) => c.status !== 'not_applicable');
+
+  if (applicable.length === 0) {
+    return {
+      key,
+      label,
+      status: 'not_applicable',
+      deltaPct: null,
+      thresholdValuePct: null,
+      baselineDisplay,
+      interpretation: criteria.npv.interpretation,
+      criteria,
+      bindingCriteria: [],
+    };
+  }
+
+  const neverItems = applicable.filter((c) => c.status === 'never_feasible');
+  if (neverItems.length > 0) {
+    return {
+      key,
+      label,
+      status: 'never_feasible',
+      deltaPct: null,
+      thresholdValuePct: null,
+      baselineDisplay,
+      interpretation: `${neverItems.map((c) => c.label).join(' & ')}: ${neverItems[0].interpretation}`,
+      criteria,
+      bindingCriteria: neverItems.map((c) => c.criterion),
+    };
+  }
+
+  const foundItems = applicable.filter(
+    (c) => c.status === 'found' && c.deltaPct !== null && c.thresholdValuePct !== null,
+  );
+
+  if (foundItems.length === 0) {
+    // All applicable criteria are always_feasible
+    const rep = applicable[0];
+    return {
+      key,
+      label,
+      status: 'always_feasible',
+      deltaPct: rep.deltaPct,
+      thresholdValuePct: rep.thresholdValuePct,
+      baselineDisplay,
+      interpretation: `Seluruh kriteria aktif (${applicable.map((c) => c.label).join(', ')}) tetap terpenuhi hingga batas ekstrim pengujian.`,
+      criteria,
+      bindingCriteria: applicable.map((c) => c.criterion),
+    };
+  }
+
+  // Strictest binding threshold:
+  // - For 'increasing' (revenue): LARGEST deltaPct (least negative drop or largest required gain)
+  // - For 'decreasing' (opex, capex, wacc): SMALLEST deltaPct (smallest allowed rise or largest required cut)
+  const strictest = foundItems.reduce((best, curr) => {
+    if (direction === 'increasing') {
+      return (curr.deltaPct ?? -Infinity) > (best.deltaPct ?? -Infinity) ? curr : best;
+    }
+    return (curr.deltaPct ?? Infinity) < (best.deltaPct ?? Infinity) ? curr : best;
+  }, foundItems[0]);
+
+  const tol = 0.15; // 0.15 percentage-point tie tolerance
+  const bindingCriteria = foundItems
+    .filter((c) => Math.abs((c.deltaPct ?? 0) - (strictest.deltaPct ?? 0)) <= tol)
+    .map((c) => c.criterion);
+
+  const bindingNames = bindingCriteria.map(formatCriterionLabel).join(' · ');
+  const bindingTag =
+    bindingCriteria.length === applicable.length
+      ? `Seluruh kriteria (${bindingNames}) berbalik serempak`
+      : `Pembatas terketat: ${bindingNames} (${strictest.targetDisplay})`;
+
+  let adjustedLabel = label;
+  if (key === 'revenue') {
+    adjustedLabel =
+      (strictest.deltaPct ?? 0) < 0 ? 'Batas Penurunan Pendapatan' : 'Kenaikan Pendapatan Minimal';
+  } else if (key === 'opex') {
+    adjustedLabel =
+      (strictest.deltaPct ?? 0) >= 0 ? 'Batas Kenaikan Biaya Ops' : 'Penghematan Biaya Ops Minimal';
+  } else if (key === 'capex') {
+    adjustedLabel =
+      (strictest.deltaPct ?? 0) >= 0
+        ? 'Batas Kenaikan Investasi (CapEx)'
+        : 'Penurunan Investasi (CapEx) Minimal';
+  }
+
+  const baseInterp = buildCriterionInterpretation(
+    key,
+    strictest.targetDisplay,
+    'found',
+    strictest.deltaPct,
+    strictest.thresholdValuePct,
+    baselineWaccPct,
+  );
+
+  return {
+    key,
+    label: adjustedLabel,
+    status: 'found',
+    deltaPct: strictest.deltaPct,
+    thresholdValuePct: strictest.thresholdValuePct,
+    baselineDisplay,
+    interpretation: `${baseInterp} (${bindingTag}).`,
+    criteria,
+    bindingCriteria,
+  };
+}
+
 export function computeBreakEvenAndSwitching(
   state: ProjectState,
   baseResult?: FeasibilityResult,
+  targets?: SwitchingTargets,
 ): BreakEvenAndSwitchingReport {
   const result = baseResult ?? calculateFeasibility(state);
+  const currentWacc = state.general.discountRate;
+  const targetNpv =
+    typeof targets?.targetNpv === 'number' && Number.isFinite(targets.targetNpv)
+      ? targets.targetNpv
+      : 0;
+  const targetIrrPct =
+    typeof targets?.targetIrrPct === 'number' && Number.isFinite(targets.targetIrrPct)
+      ? targets.targetIrrPct
+      : currentWacc;
+  const targetPi =
+    typeof targets?.targetPi === 'number' && Number.isFinite(targets.targetPi) && targets.targetPi > 0
+      ? targets.targetPi
+      : 1;
+
   const enableRevShare = Boolean(state.general.enableRevenueSharing);
   const revSharePct = enableRevShare
     ? Math.max(0, Math.min(100, state.general.revenueSharingRate ?? 0))
@@ -191,243 +636,393 @@ export function computeBreakEvenAndSwitching(
     }
   }
 
-  // Switching Values (NPV = 0)
-  const switchingValues: SwitchingValueItem[] = [];
+  const downMultGrid = [
+    1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.25, 0.2,
+    0.15, 0.1, 0.05, 0.02, 0.005, 0.0001, 0,
+  ];
+  const downMultGridPositive = downMultGrid.filter((v) => v > 0);
+  const upMultGrid = [
+    1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.25, 2.5,
+    2.75, 3.0, 3.5, 4.0, 4.5, 5.0,
+  ];
 
-  // 1. Revenue switching value (multiplier in [0, 5])
-  {
-    const fRev = (m: number) => calculateFeasibility(state, { revenueMultiplier: m }).npv;
-    const fZero = fRev(0);
-    const fMax = fRev(5);
-    if (fZero >= 0) {
-      switchingValues.push({
-        key: 'revenue',
-        label: 'Batas Penurunan Pendapatan',
-        status: 'always_feasible',
-        deltaPct: -100,
-        thresholdValuePct: 0,
-        baselineDisplay: '100% rencana',
-        interpretation:
-          'NPV tetap positif bahkan jika pendapatan operasional turun hingga 100% (didukung nilai sisa / modal kembali).',
-      });
-    } else if (fMax < 0) {
-      switchingValues.push({
-        key: 'revenue',
-        label: 'Target Kenaikan Pendapatan',
-        status: 'never_feasible',
-        deltaPct: null,
-        thresholdValuePct: null,
-        baselineDisplay: '100% rencana',
-        interpretation:
-          'Pendapatan perlu naik lebih dari +400% untuk mencapai titik impas NPV = 0.',
-      });
-    } else {
-      const rootMult = solveBisection(fRev, 0, 5);
-      const deltaPct = (rootMult - 1) * 100;
-      const isCurrentlyPositive = result.npv >= 0;
-      switchingValues.push({
-        key: 'revenue',
-        label: isCurrentlyPositive
-          ? 'Batas Penurunan Pendapatan'
-          : 'Kenaikan Pendapatan Minimal',
-        status: 'found',
-        deltaPct,
-        thresholdValuePct: rootMult * 100,
-        baselineDisplay: '100% rencana',
-        interpretation:
-          deltaPct < 0
-            ? `Pendapatan masih aman turun hingga ${Math.abs(deltaPct).toFixed(1)}% sebelum NPV menyentuh Rp 0.`
-            : `Pendapatan harus naik minimal +${deltaPct.toFixed(1)}% agar proyek mencapai titik impas NPV = 0.`,
-      });
-    }
-  }
+  const extractMetric = (res: FeasibilityResult, criterion: SwitchingCriterionKey): number | null => {
+    if (criterion === 'npv') return res.npv;
+    if (criterion === 'irr') return res.irr.value;
+    return res.pi;
+  };
 
-  // 2. OpEx switching value (multiplier in [0, 5])
-  {
-    const fOpex = (m: number) => calculateFeasibility(state, { opexMultiplier: m }).npv;
-    const hasOpex = result.totalOpexNominal - result.totalRevenueSharingNominal > 1e-6;
-    if (!hasOpex) {
-      switchingValues.push({
-        key: 'opex',
-        label: 'Batas Kenaikan Biaya Ops',
+  const getTargetVal = (criterion: SwitchingCriterionKey): number => {
+    if (criterion === 'npv') return targetNpv;
+    if (criterion === 'irr') return targetIrrPct;
+    return targetPi;
+  };
+
+  const buildMultiplierThreshold = (
+    key: 'revenue' | 'opex' | 'capex',
+    criterion: SwitchingCriterionKey,
+    direction: 'increasing' | 'decreasing',
+    isApplicable: boolean,
+    evalOverride: (m: number) => FeasibilityResult,
+  ): SwitchingCriterionThreshold => {
+    const label = formatCriterionLabel(criterion);
+    const targetDisplay = formatTargetSummary(
+      criterion,
+      targetNpv,
+      targetIrrPct,
+      targetPi,
+      false,
+      currentWacc,
+    );
+    if (!isApplicable) {
+      return {
+        criterion,
+        label,
+        targetDisplay,
         status: 'not_applicable',
         deltaPct: null,
         thresholdValuePct: null,
-        baselineDisplay: 'Rp 0',
-        interpretation: 'Tidak ada item biaya operasional tetap untuk diuji.',
-      });
-    } else {
-      const fZero = fOpex(0);
-      const fMax = fOpex(5);
-      if (fZero < 0) {
-        switchingValues.push({
-          key: 'opex',
-          label: 'Batas Penghematan Biaya Ops',
-          status: 'never_feasible',
-          deltaPct: null,
-          thresholdValuePct: null,
-          baselineDisplay: '100% rencana',
-          interpretation:
-            'Meskipun biaya operasional ditekan hingga 0%, proyek masih belum mencapai NPV = 0.',
-        });
-      } else if (fMax >= 0) {
-        switchingValues.push({
-          key: 'opex',
-          label: 'Batas Kenaikan Biaya Ops',
-          status: 'always_feasible',
-          deltaPct: 400,
-          thresholdValuePct: 500,
-          baselineDisplay: '100% rencana',
-          interpretation:
-            'Proyek sangat tahan biaya: NPV tetap positif hingga kenaikan biaya operasional +400%.',
-        });
-      } else {
-        const rootMult = solveBisection(fOpex, 0, 5);
-        const deltaPct = (rootMult - 1) * 100;
-        switchingValues.push({
-          key: 'opex',
-          label:
-            deltaPct >= 0
-              ? 'Batas Kenaikan Biaya Ops'
-              : 'Penghematan Biaya Ops Minimal',
-          status: 'found',
-          deltaPct,
-          thresholdValuePct: rootMult * 100,
-          baselineDisplay: '100% rencana',
-          interpretation:
-            deltaPct >= 0
-              ? `Biaya operasional boleh membengkak hingga +${deltaPct.toFixed(1)}% sebelum NPV menyentuh Rp 0.`
-              : `Biaya operasional perlu dihemat minimal ${Math.abs(deltaPct).toFixed(1)}% agar NPV mencapai Rp 0.`,
-        });
-      }
+        isSafeBuffer: false,
+        interpretation: buildCriterionInterpretation(key, targetDisplay, 'not_applicable', null, null, currentWacc),
+      };
     }
+
+    const target = getTargetVal(criterion);
+    const minX = key === 'capex' && criterion === 'pi' && state.general.initialWorkingCapital <= 1e-6 ? 0.0001 : 0;
+    const resCache = new Map<number, FeasibilityResult>();
+    const getRes = (m: number): FeasibilityResult => {
+      const k = Number(m.toFixed(8));
+      if (Math.abs(k - 1) < 1e-8) return result;
+      const existing = resCache.get(k);
+      if (existing) return existing;
+      const computed = evalOverride(m);
+      resCache.set(k, computed);
+      return computed;
+    };
+
+    const solved = solveScalarCriterion({
+      evalDiff: (m) => {
+        const val = extractMetric(getRes(m), criterion);
+        return val !== null && Number.isFinite(val) ? val - target : null;
+      },
+      startX: 1,
+      minX,
+      maxX: 5,
+      direction,
+      downGrid: minX > 0 ? downMultGridPositive : downMultGrid,
+      upGrid: upMultGrid,
+    });
+
+    if (solved.status === 'always_feasible') {
+      const deltaPct = key === 'revenue' ? -100 : 400;
+      const thresholdValuePct = key === 'revenue' ? 0 : 500;
+      return {
+        criterion,
+        label,
+        targetDisplay,
+        status: 'always_feasible',
+        deltaPct,
+        thresholdValuePct,
+        isSafeBuffer: true,
+        interpretation: buildCriterionInterpretation(
+          key,
+          targetDisplay,
+          'always_feasible',
+          deltaPct,
+          thresholdValuePct,
+          currentWacc,
+        ),
+      };
+    }
+
+    if (solved.status === 'found' && solved.rootValue !== null) {
+      const deltaPct = (solved.rootValue - 1) * 100;
+      const thresholdValuePct = solved.rootValue * 100;
+      return {
+        criterion,
+        label,
+        targetDisplay,
+        status: 'found',
+        deltaPct,
+        thresholdValuePct,
+        isSafeBuffer: computeIsSafeBuffer(key, 'found', deltaPct),
+        interpretation: buildCriterionInterpretation(
+          key,
+          targetDisplay,
+          'found',
+          deltaPct,
+          thresholdValuePct,
+          currentWacc,
+        ),
+      };
+    }
+
+    return {
+      criterion,
+      label,
+      targetDisplay,
+      status: solved.status,
+      deltaPct: null,
+      thresholdValuePct: null,
+      isSafeBuffer: false,
+      interpretation: buildCriterionInterpretation(key, targetDisplay, solved.status, null, null, currentWacc),
+    };
+  };
+
+  // Pre-build cached single-variable evaluation wrappers so NPV, IRR, and PI share cached FeasibilityResult evaluations
+  const makeCachedMultEval = (mode: 'revenue' | 'opex' | 'capex') => {
+    const cache = new Map<number, FeasibilityResult>();
+    return (m: number): FeasibilityResult => {
+      const k = Number(m.toFixed(8));
+      if (Math.abs(k - 1) < 1e-8) return result;
+      const hit = cache.get(k);
+      if (hit) return hit;
+      const computed =
+        mode === 'revenue'
+          ? calculateFeasibility(state, { revenueMultiplier: m })
+          : mode === 'opex'
+            ? calculateFeasibility(state, { opexMultiplier: m })
+            : calculateFeasibility(state, { capexMultiplier: m });
+      cache.set(k, computed);
+      return computed;
+    };
+  };
+
+  const switchingValues: SwitchingValueItem[] = [];
+
+  // 1. Revenue switching values across NPV, IRR, PI
+  {
+    const hasRevenue = result.totalRevenueNominal > 1e-6;
+    const evalRev = makeCachedMultEval('revenue');
+    const revCriteria = {
+      npv: buildMultiplierThreshold('revenue', 'npv', 'increasing', hasRevenue, evalRev),
+      irr: buildMultiplierThreshold('revenue', 'irr', 'increasing', hasRevenue, evalRev),
+      pi: buildMultiplierThreshold('revenue', 'pi', 'increasing', hasRevenue, evalRev),
+    };
+    switchingValues.push(
+      aggregateSwitchingCriteria({
+        key: 'revenue',
+        label: result.npv >= targetNpv ? 'Batas Penurunan Pendapatan' : 'Kenaikan Pendapatan Minimal',
+        baselineDisplay: '100% rencana',
+        baselineWaccPct: currentWacc,
+        direction: 'increasing',
+        criteria: revCriteria,
+      }),
+    );
   }
 
-  // 3. CapEx switching value (multiplier in [0, 5])
+  // 2. OpEx switching values across NPV, IRR, PI
+  {
+    const hasOpex = result.totalOpexNominal - result.totalRevenueSharingNominal > 1e-6;
+    const evalOpex = makeCachedMultEval('opex');
+    const opexCriteria = {
+      npv: buildMultiplierThreshold('opex', 'npv', 'decreasing', hasOpex, evalOpex),
+      irr: buildMultiplierThreshold('opex', 'irr', 'decreasing', hasOpex, evalOpex),
+      pi: buildMultiplierThreshold('opex', 'pi', 'decreasing', hasOpex, evalOpex),
+    };
+    switchingValues.push(
+      aggregateSwitchingCriteria({
+        key: 'opex',
+        label: 'Batas Kenaikan Biaya Ops',
+        baselineDisplay: hasOpex ? '100% rencana' : 'Rp 0',
+        baselineWaccPct: currentWacc,
+        direction: 'decreasing',
+        criteria: opexCriteria,
+      }),
+    );
+  }
+
+  // 3. CapEx switching values across NPV, IRR, PI
   {
     const hasCapex = state.investments.some(
       (inv) =>
         (inv.timingMode === 'upfront' && inv.upfrontAmount > 0) ||
         (inv.timingMode === 'staged' && inv.stagedAmounts.some((a) => a > 0)),
     );
-    if (!hasCapex) {
-      switchingValues.push({
+    const evalCapex = makeCachedMultEval('capex');
+    const capexCriteria = {
+      npv: buildMultiplierThreshold('capex', 'npv', 'decreasing', hasCapex, evalCapex),
+      irr: buildMultiplierThreshold('capex', 'irr', 'decreasing', hasCapex, evalCapex),
+      pi: buildMultiplierThreshold('capex', 'pi', 'decreasing', hasCapex, evalCapex),
+    };
+    switchingValues.push(
+      aggregateSwitchingCriteria({
         key: 'capex',
         label: 'Batas Kenaikan Investasi (CapEx)',
-        status: 'not_applicable',
+        baselineDisplay: hasCapex ? '100% rencana' : 'Rp 0',
+        baselineWaccPct: currentWacc,
+        direction: 'decreasing',
+        criteria: capexCriteria,
+      }),
+    );
+  }
+
+  // 4. Max WACC switching values across NPV, IRR, PI
+  {
+    const waccCache = new Map<number, FeasibilityResult>();
+    const evalWacc = (ratePct: number): FeasibilityResult => {
+      const k = Number(ratePct.toFixed(8));
+      if (Math.abs(k - currentWacc) < 1e-8) return result;
+      const hit = waccCache.get(k);
+      if (hit) return hit;
+      const computed = calculateFeasibility(state, { discountRateOverridePct: ratePct });
+      waccCache.set(k, computed);
+      return computed;
+    };
+
+    const upWaccGrid: number[] = [currentWacc];
+    for (let r = Math.ceil(currentWacc) + 1; r <= 300; r += r < 40 ? 1 : r < 100 ? 2 : 5) {
+      upWaccGrid.push(r);
+    }
+    if (upWaccGrid[upWaccGrid.length - 1] !== 300) upWaccGrid.push(300);
+
+    const downWaccGrid: number[] = [currentWacc];
+    for (let r = Math.floor(currentWacc) - 1; r >= 0; r -= 1) {
+      downWaccGrid.push(r);
+    }
+    if (downWaccGrid[downWaccGrid.length - 1] !== 0) downWaccGrid.push(0);
+
+    const solveWaccForMetric = (criterion: 'npv' | 'pi'): SwitchingCriterionThreshold => {
+      const target = criterion === 'npv' ? targetNpv : targetPi;
+      const targetDisplay = formatTargetSummary(
+        criterion,
+        targetNpv,
+        targetIrrPct,
+        targetPi,
+        true,
+        currentWacc,
+      );
+      const solved = solveScalarCriterion({
+        evalDiff: (r) => {
+          const val = extractMetric(evalWacc(r), criterion);
+          return val !== null && Number.isFinite(val) ? val - target : null;
+        },
+        startX: currentWacc,
+        minX: 0,
+        maxX: 300,
+        direction: 'decreasing',
+        downGrid: downWaccGrid,
+        upGrid: upWaccGrid,
+      });
+
+      if (solved.status === 'always_feasible') {
+        const deltaPct = 300 - currentWacc;
+        return {
+          criterion,
+          label: formatCriterionLabel(criterion),
+          targetDisplay,
+          status: 'always_feasible',
+          deltaPct,
+          thresholdValuePct: 300,
+          isSafeBuffer: true,
+          interpretation: buildCriterionInterpretation('wacc', targetDisplay, 'always_feasible', deltaPct, 300, currentWacc),
+        };
+      }
+
+      if (solved.status === 'found' && solved.rootValue !== null) {
+        const maxWacc = solved.rootValue;
+        const headroom = maxWacc - currentWacc;
+        return {
+          criterion,
+          label: formatCriterionLabel(criterion),
+          targetDisplay,
+          status: 'found',
+          deltaPct: headroom,
+          thresholdValuePct: maxWacc,
+          isSafeBuffer: headroom > 0,
+          interpretation: buildCriterionInterpretation('wacc', targetDisplay, 'found', headroom, maxWacc, currentWacc),
+        };
+      }
+
+      return {
+        criterion,
+        label: formatCriterionLabel(criterion),
+        targetDisplay,
+        status: solved.status,
         deltaPct: null,
         thresholdValuePct: null,
-        baselineDisplay: 'Rp 0',
-        interpretation: 'Tidak ada item investasi/CapEx yang tercatat untuk diuji.',
-      });
-    } else {
-      const fCapex = (m: number) => calculateFeasibility(state, { capexMultiplier: m }).npv;
-      const fZero = fCapex(0);
-      const fMax = fCapex(5);
-      if (fZero < 0) {
-        switchingValues.push({
-          key: 'capex',
-          label: 'Batas Penurunan Investasi (CapEx)',
+        isSafeBuffer: false,
+        interpretation: buildCriterionInterpretation('wacc', targetDisplay, solved.status, null, null, currentWacc),
+      };
+    };
+
+    const buildWaccIrrThreshold = (): SwitchingCriterionThreshold => {
+      const targetDisplay = formatTargetSummary(
+        'irr',
+        targetNpv,
+        targetIrrPct,
+        targetPi,
+        true,
+        currentWacc,
+      );
+      if (result.irr.value === null) {
+        return {
+          criterion: 'irr',
+          label: 'IRR',
+          targetDisplay,
+          status: 'not_applicable',
+          deltaPct: null,
+          thresholdValuePct: null,
+          isSafeBuffer: false,
+          interpretation: buildCriterionInterpretation('wacc', targetDisplay, 'not_applicable', null, null, currentWacc),
+        };
+      }
+      const irrMargin = Math.max(0, targetIrrPct - currentWacc);
+      const maxWacc = result.irr.value - irrMargin;
+      if (maxWacc < 0) {
+        return {
+          criterion: 'irr',
+          label: 'IRR',
+          targetDisplay,
           status: 'never_feasible',
           deltaPct: null,
           thresholdValuePct: null,
-          baselineDisplay: '100% rencana',
-          interpretation:
-            'Meskipun CapEx ditekan menjadi Rp 0, arus kas operasional belum cukup menutup modal kerja/WACC.',
-        });
-      } else if (fMax >= 0) {
-        switchingValues.push({
-          key: 'capex',
-          label: 'Batas Kenaikan Investasi (CapEx)',
+          isSafeBuffer: false,
+          interpretation: buildCriterionInterpretation('wacc', targetDisplay, 'never_feasible', null, null, currentWacc),
+        };
+      }
+      if (maxWacc > 300) {
+        const deltaPct = 300 - currentWacc;
+        return {
+          criterion: 'irr',
+          label: 'IRR',
+          targetDisplay,
           status: 'always_feasible',
-          deltaPct: 400,
-          thresholdValuePct: 500,
-          baselineDisplay: '100% rencana',
-          interpretation:
-            'NPV tetap positif meskipun total belanja modal (CapEx) naik hingga +400%.',
-        });
-      } else {
-        const rootMult = solveBisection(fCapex, 0, 5);
-        const deltaPct = (rootMult - 1) * 100;
-        switchingValues.push({
-          key: 'capex',
-          label:
-            deltaPct >= 0
-              ? 'Batas Kenaikan Investasi (CapEx)'
-              : 'Penurunan Investasi (CapEx) Minimal',
-          status: 'found',
           deltaPct,
-          thresholdValuePct: rootMult * 100,
-          baselineDisplay: '100% rencana',
-          interpretation:
-            deltaPct >= 0
-              ? `Belanja modal (CapEx) boleh naik hingga +${deltaPct.toFixed(1)}% sebelum NPV turun ke Rp 0.`
-              : `Belanja modal (CapEx) perlu diefisienkan minimal ${Math.abs(deltaPct).toFixed(1)}% agar NPV = 0.`,
-        });
+          thresholdValuePct: 300,
+          isSafeBuffer: true,
+          interpretation: buildCriterionInterpretation('wacc', targetDisplay, 'always_feasible', deltaPct, 300, currentWacc),
+        };
       }
-    }
-  }
-
-  // 4. Max WACC switching value
-  {
-    const currentWacc = state.general.discountRate;
-    const fWacc = (ratePct: number) =>
-      calculateFeasibility(state, { discountRateOverridePct: ratePct }).npv;
-
-    // Bracket scan [0, 300]
-    let bracketLo: number | null = null;
-    let bracketHi: number | null = null;
-    let prevR = 0;
-    let prevF = fWacc(0);
-
-    for (let r = 2; r <= 300; r += 2) {
-      const currF = fWacc(r);
-      if ((prevF >= 0 && currF < 0) || (prevF <= 0 && currF > 0)) {
-        bracketLo = prevR;
-        bracketHi = r;
-        break;
-      }
-      prevR = r;
-      prevF = currF;
-    }
-
-    if (bracketLo !== null && bracketHi !== null) {
-      const maxWacc = solveBisection(fWacc, bracketLo, bracketHi);
       const headroom = maxWacc - currentWacc;
-      switchingValues.push({
-        key: 'wacc',
-        label: 'Batas Maksimal WACC',
+      return {
+        criterion: 'irr',
+        label: 'IRR',
+        targetDisplay,
         status: 'found',
         deltaPct: headroom,
         thresholdValuePct: maxWacc,
-        baselineDisplay: `${currentWacc.toFixed(1)}%`,
-        interpretation:
-          headroom >= 0
-            ? `WACC masih aman naik hingga ${maxWacc.toFixed(1)}% (+${headroom.toFixed(1)}% dari ${currentWacc.toFixed(1)}% saat ini).`
-            : `Agar layak pada proyeksi saat ini, WACC maksimal harus di bawah ${maxWacc.toFixed(1)}%.`,
-      });
-    } else if (fWacc(300) >= 0) {
-      switchingValues.push({
+        isSafeBuffer: headroom > 0,
+        interpretation: buildCriterionInterpretation('wacc', targetDisplay, 'found', headroom, maxWacc, currentWacc),
+      };
+    };
+
+    const waccCriteria = {
+      npv: solveWaccForMetric('npv'),
+      irr: buildWaccIrrThreshold(),
+      pi: solveWaccForMetric('pi'),
+    };
+
+    switchingValues.push(
+      aggregateSwitchingCriteria({
         key: 'wacc',
         label: 'Batas Maksimal WACC',
-        status: 'always_feasible',
-        deltaPct: 300 - currentWacc,
-        thresholdValuePct: 300,
         baselineDisplay: `${currentWacc.toFixed(1)}%`,
-        interpretation: 'NPV tetap positif bahkan hingga tingkat diskonto/WACC > 300%.',
-      });
-    } else {
-      switchingValues.push({
-        key: 'wacc',
-        label: 'Batas Maksimal WACC',
-        status: 'never_feasible',
-        deltaPct: null,
-        thresholdValuePct: null,
-        baselineDisplay: `${currentWacc.toFixed(1)}%`,
-        interpretation:
-          'Pada tingkat diskonto 0% sekalipun, arus kas bersih masih menghasilkan NPV negatif.',
-      });
-    }
+        baselineWaccPct: currentWacc,
+        direction: 'decreasing',
+        criteria: waccCriteria,
+      }),
+    );
   }
 
   return {
@@ -438,6 +1033,11 @@ export function computeBreakEvenAndSwitching(
     avgMarginOfSafetyEbitdaPct,
     avgMarginOfSafetyEbitPct,
     unitSummary,
+    switchingTargets: {
+      targetNpv,
+      targetIrrPct,
+      targetPi,
+    },
     switchingValues,
   };
 }

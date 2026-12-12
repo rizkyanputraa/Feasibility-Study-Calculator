@@ -36,6 +36,9 @@ import { formatCurrency, formatPercent, formatRupiah } from '../utils/formatters
 import { CurrencyInput } from './CurrencyInput';
 import { IOSSwitch } from './IOSSwitch';
 import { StepVisualBanner, type BannerTheme } from './StepVisualBanner';
+import { AutoScrollText } from './AutoScrollText';
+import { AnimatePresence, motion } from 'motion/react';
+import { CollapsibleContent, SMOOTH_EASE } from './MotionPrimitives';
 
 interface OperatingItemsEditorProps {
   kicker: string;
@@ -253,6 +256,8 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
         theme={theme}
         metricLabel={`Total ${duration} Tahun`}
         metricValue={formatRupiah(grandTotal)}
+        metricNumericValue={grandTotal}
+        metricFormatter={formatRupiah}
         action={
           <button
             type="button"
@@ -373,23 +378,29 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {items.map((item, itemIdx) => {
-            const effectiveSeries = escalatedPerItem[itemIdx] ?? [];
-            const effectiveRawSeries = escalatedRawPerItem[itemIdx] ?? [];
-            const itemTotalIdr = effectiveSeries.reduce((sum, v) => sum + v, 0);
-            const itemTotalRaw = effectiveRawSeries.reduce((sum, v) => sum + v, 0);
-            const itemCurrency = normalizeCurrencyCode(item.currency);
-            const isForeign = itemCurrency !== 'IDR';
-            const itemMeta = CURRENCY_META[itemCurrency];
-            const effectiveRateToIdr = resolveCurrencyRateToIdr(itemCurrency, rateSource);
-            const itemErrors = errors[item.id] ?? [];
-            const expanded = isItemExpanded(item);
+          <AnimatePresence initial={false}>
+            {items.map((item, itemIdx) => {
+              const effectiveSeries = escalatedPerItem[itemIdx] ?? [];
+              const effectiveRawSeries = escalatedRawPerItem[itemIdx] ?? [];
+              const itemTotalIdr = effectiveSeries.reduce((sum, v) => sum + v, 0);
+              const itemTotalRaw = effectiveRawSeries.reduce((sum, v) => sum + v, 0);
+              const itemCurrency = normalizeCurrencyCode(item.currency);
+              const isForeign = itemCurrency !== 'IDR';
+              const itemMeta = CURRENCY_META[itemCurrency];
+              const effectiveRateToIdr = resolveCurrencyRateToIdr(itemCurrency, rateSource);
+              const itemErrors = errors[item.id] ?? [];
+              const expanded = isItemExpanded(item);
 
-            return (
-              <div
-                key={item.id}
-                className="ios-surface overflow-hidden transition-colors"
-              >
+              return (
+                <motion.div
+                  key={item.id}
+                  layout="position"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.98 }}
+                  transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+                  className="ios-surface overflow-hidden transition-colors"
+                >
                 {/* Compact Header Bar (Always Visible) */}
                 <div className="px-4 py-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3">
                   <button
@@ -403,10 +414,10 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                     </span>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white truncate group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <AutoScrollText className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white group-hover:text-[#007AFF] dark:group-hover:text-[#64D2FF] transition-colors">
                           {item.name.trim() || `${itemNoun} #${itemIdx + 1}`}
-                        </span>
+                        </AutoScrollText>
                         {itemErrors.length > 0 && (
                           <AlertTriangle
                             className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A] shrink-0"
@@ -414,9 +425,9 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                           />
                         )}
                       </div>
-                      <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <AutoScrollText as="p" className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                         {getItemSummaryText(item)}
-                      </p>
+                      </AutoScrollText>
                     </div>
                   </button>
 
@@ -467,7 +478,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                 </div>
 
                 {/* Expanded Editor Body (Flattened, No Nested Cards) */}
-                {expanded && (
+                <CollapsibleContent isOpen={expanded}>
                   <div className="px-4 pb-5 pt-4 sm:px-5 border-t border-black/[0.06] dark:border-white/[0.08] space-y-5">
                     {itemErrors.length > 0 && (
                       <div className="rounded-[12px] bg-[#FF3B30]/[0.08] border border-[#FF3B30]/25 px-3.5 py-2.5 text-xs text-[#C81E1E] dark:text-[#FF6961]">
@@ -814,7 +825,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                         <table className="w-full border-collapse text-xs sm:text-sm">
                           <thead>
                             <tr className="border-b border-slate-200 dark:border-white/[0.1] text-slate-500 dark:text-slate-400">
-                              <th className="py-2 pr-3 text-left font-medium whitespace-nowrap min-w-[145px]">
+                              <th className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 pr-3 text-left font-medium whitespace-nowrap min-w-[145px] border-r border-slate-100 dark:border-white/[0.08]">
                                 Komponen
                               </th>
                               {Array.from({ length: duration }, (_, i) => (
@@ -831,7 +842,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                             {item.inputMode === 'unit_price' ? (
                               <>
                                 <tr>
-                                  <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                                     Volume ({item.unitLabel?.trim() || 'unit'}/{getFrequencyShortLabel(item.unitFrequency)})
                                   </td>
                                   {Array.from({ length: duration }, (_, idx) => {
@@ -877,13 +888,13 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                                   })}
                                 </tr>
                                 <tr>
-                                  <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                                     Nilai Dasar (Vol × Harga)
                                   </td>
                                   {Array.from({ length: duration }, (_, idx) => (
                                     <td
                                       key={idx}
-                                      className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                                      className="py-2.5 px-3 text-right tabular-nums text-slate-700 dark:text-slate-200 whitespace-nowrap"
                                     >
                                       {formatCurrency(item.yearlyValues[idx] ?? 0, itemCurrency)}
                                     </td>
@@ -892,7 +903,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                               </>
                             ) : (
                               <tr>
-                                <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                                   {`Nilai Dasar (${itemMeta.symbol})`}
                                 </td>
                                 {Array.from({ length: duration }, (_, idx) => {
@@ -934,13 +945,13 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
 
                             {item.escalationMode === 'custom' && (
                               <tr>
-                                <td className="py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2.5 pr-3 font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
                                   Kenaikan (%)
                                 </td>
                                 {Array.from({ length: duration }, (_, idx) => (
                                   <td key={idx} className="py-2 px-1.5">
                                     {idx === 0 ? (
-                                      <div className="text-right pr-3 py-2 text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+                                      <div className="text-right pr-3 py-2 text-slate-400 dark:text-slate-500 tabular-nums">
                                         Dasar (0%)
                                       </div>
                                     ) : (
@@ -971,13 +982,13 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                             )}
 
                             <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/60">
-                              <td className="py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                              <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 pr-3 font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
                                 {isForeign ? 'Efektif (Setara Rp)' : 'Nilai Efektif Akhir'}
                               </td>
                               {effectiveSeries.map((effIdr, idx) => (
                                 <td
                                   key={idx}
-                                  className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
+                                  className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
                                 >
                                   {isForeign ? (
                                     <div>
@@ -1002,10 +1013,11 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                       </div>
                     </div>
                   </div>
-                )}
-              </div>
+                </CollapsibleContent>
+              </motion.div>
             );
           })}
+          </AnimatePresence>
 
           {/* Total Summary Footer Row */}
           <div className="ios-surface p-4 sm:p-5">
@@ -1017,13 +1029,13 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                 {additionalYearlyCosts && additionalCostLabel && (
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Termasuk {additionalCostLabel}:{' '}
-                    <span className="font-mono tabular-nums font-medium text-slate-700 dark:text-slate-200">
+                    <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
                       {formatRupiah(additionalTotal)}
                     </span>
                   </p>
                 )}
               </div>
-              <span className="text-sm font-bold font-mono tabular-nums text-[#15803D] dark:text-[#30D158]">
+              <span className="text-sm font-bold font-kpi text-[#15803D] dark:text-[#30D158]">
                 Total {duration} Tahun: {formatRupiah(grandTotal)}
               </span>
             </div>
@@ -1046,7 +1058,7 @@ export const OperatingItemsEditor: React.FC<OperatingItemsEditorProps> = ({
                     {yearlyTotals.map((tot, idx) => (
                       <td
                         key={idx}
-                        className="py-2 px-2 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
+                        className="py-2 px-2 text-right tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap"
                       >
                         {formatRupiah(tot)}
                       </td>

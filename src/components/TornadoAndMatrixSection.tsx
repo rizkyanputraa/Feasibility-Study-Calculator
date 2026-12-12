@@ -9,6 +9,9 @@ import {
 } from '../utils/advancedAnalysis';
 import { formatDisplayCurrency, formatPercent } from '../utils/formatters';
 import { InfoTooltip } from './InfoTooltip';
+import { AutoScrollText } from './AutoScrollText';
+import { motion } from 'motion/react';
+import { IOS_SPRING, SMOOTH_EASE } from './MotionPrimitives';
 
 interface TornadoAndMatrixSectionProps {
   state: ProjectState;
@@ -78,13 +81,21 @@ export const TornadoAndMatrixSection: React.FC<TornadoAndMatrixSectionProps> = (
                 key={pct}
                 type="button"
                 onClick={() => setTornadoDeltaPct(pct)}
-                className={`px-3 py-1.5 rounded-[8px] text-xs font-mono tabular-nums font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative px-3 py-1.5 rounded-[8px] text-xs tabular-nums font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   tornadoDeltaPct === pct
-                    ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                    ? 'text-[#1C1C1E] dark:text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
                 }`}
               >
-                ±{pct}%
+                {tornadoDeltaPct === pct && (
+                  <motion.span
+                    layoutId="tornado-delta-pill"
+                    transition={IOS_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[8px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">±{pct}%</span>
               </button>
             ))}
           </div>
@@ -107,7 +118,7 @@ export const TornadoAndMatrixSection: React.FC<TornadoAndMatrixSectionProps> = (
                   <span>Dampak Positif (NPV Naik)</span>
                 </span>
               </div>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 Garis tengah = NPV Dasar ({fmtMoney(result.npv, { compact: true })})
               </span>
             </div>
@@ -123,27 +134,29 @@ export const TornadoAndMatrixSection: React.FC<TornadoAndMatrixSectionProps> = (
                     className="py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-4 items-center"
                   >
                     <div className="md:col-span-4 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-slate-100 truncate">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <AutoScrollText className="text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-slate-100 flex-1">
                           {index + 1}. {driver.label}
-                        </span>
-                        <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500 shrink-0">
+                        </AutoScrollText>
+                        <span className="text-xs tabular-nums text-slate-400 dark:text-slate-500 shrink-0">
                           Rentang {fmtMoney(driver.spread, { compact: true })}
                         </span>
                       </div>
                     </div>
 
                     <div className="md:col-span-8 flex items-center gap-2">
-                      <span className="w-20 sm:w-24 text-right text-xs font-mono tabular-nums text-[#C81E1E] dark:text-[#FF6961] shrink-0">
+                      <span className="w-20 sm:w-24 text-right text-xs tabular-nums text-[#C81E1E] dark:text-[#FF6961] shrink-0">
                         {fmtMoney(driver.lowNpv, { compact: true })}
                       </span>
 
                       <div className="flex-1 grid grid-cols-2 items-center h-6 bg-[#F2F2F7] dark:bg-[#2C2C2E] rounded-lg overflow-hidden relative">
                         {/* Left half: Downside bar anchored to center */}
                         <div className="h-full flex justify-end items-center pr-px">
-                          <div
-                            className="h-4 rounded-l-md bg-[#FF3B30]/85 dark:bg-[#FF453A]/85 transition-all duration-200"
-                            style={{ width: `${leftPct}%` }}
+                          <motion.div
+                            className="h-4 rounded-l-md bg-[#FF3B30]/85 dark:bg-[#FF453A]/85"
+                            initial={{ width: 0 }}
+                            animate={{ width: `${leftPct}%` }}
+                            transition={{ duration: 0.42, ease: SMOOTH_EASE }}
                             title={`NPV Terendah: ${fmtMoney(driver.lowNpv)}`}
                           />
                         </div>
@@ -154,15 +167,17 @@ export const TornadoAndMatrixSection: React.FC<TornadoAndMatrixSectionProps> = (
                         />
                         {/* Right half: Upside bar anchored to center */}
                         <div className="h-full flex justify-start items-center pl-px">
-                          <div
-                            className="h-4 rounded-r-md bg-[#34C759]/85 dark:bg-[#30D158]/85 transition-all duration-200"
-                            style={{ width: `${rightPct}%` }}
+                          <motion.div
+                            className="h-4 rounded-r-md bg-[#34C759]/85 dark:bg-[#30D158]/85"
+                            initial={{ width: 0 }}
+                            animate={{ width: `${rightPct}%` }}
+                            transition={{ duration: 0.42, ease: SMOOTH_EASE }}
                             title={`NPV Tertinggi: ${fmtMoney(driver.highNpv)}`}
                           />
                         </div>
                       </div>
 
-                      <span className="w-20 sm:w-24 text-left text-xs font-mono tabular-nums text-[#15803D] dark:text-[#30D158] shrink-0">
+                      <span className="w-20 sm:w-24 text-left text-xs tabular-nums text-[#15803D] dark:text-[#30D158] shrink-0">
                         {fmtMoney(driver.highNpv, { compact: true })}
                       </span>
                     </div>
@@ -201,24 +216,40 @@ export const TornadoAndMatrixSection: React.FC<TornadoAndMatrixSectionProps> = (
             <button
               type="button"
               onClick={() => setMatrixMode('revenue_vs_opex')}
-              className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 matrixMode === 'revenue_vs_opex'
-                  ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                  ? 'text-[#1C1C1E] dark:text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
               }`}
             >
-              Pendapatan × Biaya Ops
+              {matrixMode === 'revenue_vs_opex' && (
+                <motion.span
+                  layoutId="matrix-mode-pill"
+                  transition={IOS_SPRING}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[8px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                />
+              )}
+              <span className="relative z-10">Pendapatan × Biaya Ops</span>
             </button>
             <button
               type="button"
               onClick={() => setMatrixMode('revenue_vs_wacc')}
-              className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 matrixMode === 'revenue_vs_wacc'
-                  ? 'bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white shadow-xs'
+                  ? 'text-[#1C1C1E] dark:text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
               }`}
             >
-              Pendapatan × WACC
+              {matrixMode === 'revenue_vs_wacc' && (
+                <motion.span
+                  layoutId="matrix-mode-pill"
+                  transition={IOS_SPRING}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[8px] bg-white dark:bg-[#1C1C1E] shadow-xs"
+                />
+              )}
+              <span className="relative z-10">Pendapatan × WACC</span>
             </button>
           </div>
         </div>
@@ -230,13 +261,15 @@ export const TornadoAndMatrixSection: React.FC<TornadoAndMatrixSectionProps> = (
           >
             <thead>
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1]">
-                <th className="py-2.5 px-3 text-left font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap min-w-[140px]">
-                  {matrix.rowLabel} ↓ / {matrix.colLabel} →
+                <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2 sm:px-3 text-left font-semibold text-slate-600 dark:text-slate-300 border-r border-slate-200 dark:border-white/[0.1]">
+                  <div className="w-[82px] sm:w-auto sm:min-w-[140px] whitespace-normal sm:whitespace-nowrap leading-snug">
+                    {matrix.rowLabel} ↓ / {matrix.colLabel} →
+                  </div>
                 </th>
                 {matrix.colValues.map((colVal, cIdx) => (
                   <th
                     key={cIdx}
-                    className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap min-w-[110px]"
+                    className="py-2.5 px-2 sm:px-3 text-center tabular-nums font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap min-w-[96px] sm:min-w-[110px]"
                   >
                     {matrix.mode === 'revenue_vs_opex'
                       ? `OpEx ${colVal > 0 ? `+${colVal}%` : `${colVal}%`}`
@@ -252,9 +285,11 @@ export const TornadoAndMatrixSection: React.FC<TornadoAndMatrixSectionProps> = (
                   <tr key={rIdx}>
                     <th
                       scope="row"
-                      className="py-2.5 px-3 text-left font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200 bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 whitespace-nowrap"
+                      className="sticky left-0 z-10 py-2.5 px-2 sm:px-3 text-left tabular-nums font-semibold text-slate-700 dark:text-slate-200 bg-[#F9F9FB] dark:bg-[#2C2C2E] border-r border-slate-200 dark:border-white/[0.1]"
                     >
-                      Rev {revDelta > 0 ? `+${revDelta}%` : `${revDelta}%`}
+                      <div className="w-[82px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug">
+                        Rev {revDelta > 0 ? `+${revDelta}%` : `${revDelta}%`}
+                      </div>
                     </th>
                     {rowCells.map((cell, cIdx) => {
                       const bgClass = cell.isBaseCase
@@ -276,11 +311,11 @@ export const TornadoAndMatrixSection: React.FC<TornadoAndMatrixSectionProps> = (
                           key={cIdx}
                           className={`py-2.5 px-2.5 text-center border-l border-black/[0.04] dark:border-white/[0.06] ${bgClass}`}
                         >
-                          <div className={`font-mono tabular-nums font-bold ${textClass}`}>
+                          <div className={`tabular-nums font-bold ${textClass}`}>
                             {cell.overallFeasible ? '✓ ' : '× '}
                             {fmtMoney(cell.npv, { compact: true })}
                           </div>
-                          <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                          <div className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">
                             {cell.isBaseCase
                               ? 'Basis'
                               : cell.irr !== null

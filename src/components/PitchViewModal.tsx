@@ -49,6 +49,9 @@ import {
   formatPercent,
   formatRupiah,
 } from '../utils/formatters';
+import { AutoScrollText } from './AutoScrollText';
+import { AnimatePresence, motion } from 'motion/react';
+import { IOS_SPRING, SMOOTH_EASE } from './MotionPrimitives';
 
 interface PitchViewModalProps {
   isOpen: boolean;
@@ -79,7 +82,14 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
   result,
   onClose,
 }) => {
-  const [slideIdx, setSlideIdx] = useState<number>(0);
+  const [[slideIdx, slideDirection], setSlideState] = useState<[number, number]>([0, 1]);
+  const setSlideIdx = (next: number | ((prev: number) => number)) => {
+    setSlideState(([prev]) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      if (resolved === prev) return [prev, 0];
+      return [resolved, resolved > prev ? 1 : -1];
+    });
+  };
   const [viewCurrency, setViewCurrency] = useState<CurrencyCode>(() =>
     normalizeCurrencyCode(state.general.displayCurrency),
   );
@@ -88,7 +98,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSlideIdx(0);
+    setSlideState([0, 1]);
     setViewCurrency(normalizeCurrencyCode(state.general.displayCurrency));
   }, [isOpen, state.general.displayCurrency]);
 
@@ -168,8 +178,6 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
     });
   }, [state.investments, state.general, state.general.duration]);
 
-  if (!isOpen) return null;
-
   const axisTickColor = isDark ? '#94a3b8' : '#64748b';
   const gridStrokeColor = isDark ? '#2C2C2E' : '#E5E7EB';
   const tooltipStyle = {
@@ -189,13 +197,20 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
   const capexIdr = Math.max(0, result.totalInvestmentNominal - wcIdr);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Mode Presentasi Investor"
-      data-testid="pitch-view-modal"
-      className="fixed inset-0 z-50 bg-[#F2F2F7] dark:bg-[#000000] text-[#1C1C1E] dark:text-[#F5F5F7] flex flex-col print:hidden"
-    >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="pitch-view-overlay"
+          initial={{ opacity: 0, scale: 0.985 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.985 }}
+          transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mode Presentasi Investor"
+          data-testid="pitch-view-modal"
+          className="fixed inset-0 z-50 bg-[#F2F2F7] dark:bg-[#000000] text-[#1C1C1E] dark:text-[#F5F5F7] flex flex-col print:hidden"
+        >
       {/* Top Presentation Header */}
       <header className="bg-white/90 dark:bg-[#1C1C1E]/95 backdrop-blur-xl border-b border-black/[0.06] dark:border-white/[0.08] px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -206,9 +221,12 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
             <p className="text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] uppercase tracking-wider">
               Mode Presentasi · Slide {slideIdx + 1} dari {SLIDE_TITLES.length}
             </p>
-            <h2 className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white truncate">
+            <AutoScrollText
+              as="h2"
+              className="text-sm sm:text-base font-bold text-[#1C1C1E] dark:text-white"
+            >
               {state.general.projectName.trim() || 'Proyek Investasi'}
-            </h2>
+            </AutoScrollText>
           </div>
         </div>
 
@@ -276,7 +294,16 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
 
       {/* Slide Viewport */}
       <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-5 flex items-center justify-center">
-        <div className="w-full ios-surface p-6 sm:p-8 lg:p-10 space-y-6">
+        <div className="w-full ios-surface p-6 sm:p-8 lg:p-10 space-y-6 overflow-hidden">
+          <AnimatePresence mode="wait" custom={slideDirection} initial={false}>
+            <motion.div
+              key={slideIdx}
+              custom={slideDirection}
+              initial={{ opacity: 0, x: slideDirection * 24 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: slideDirection * -20 }}
+              transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+            >
           {/* SLIDE 1: Verdict & Core KPIs */}
           {slideIdx === 0 && (
             <div className="space-y-6">
@@ -695,6 +722,8 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
               </div>
             </div>
           )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </main>
 
@@ -717,13 +746,21 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
                 key={label}
                 type="button"
                 onClick={() => setSlideIdx(idx)}
-                className={`px-3 py-1.5 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`relative px-3 py-1.5 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   slideIdx === idx
-                    ? 'bg-[#007AFF] text-white'
+                    ? 'text-white'
                     : 'text-slate-500 dark:text-slate-400 hover:bg-[#F2F2F7] dark:hover:bg-[#2C2C2E]'
                 }`}
               >
-                {label}
+                {slideIdx === idx && (
+                  <motion.span
+                    layoutId="pitch-slide-pill"
+                    transition={IOS_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[10px] bg-[#007AFF]"
+                  />
+                )}
+                <span className="relative z-10">{label}</span>
               </button>
             ))}
           </div>
@@ -739,6 +776,8 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
           </button>
         </div>
       </footer>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

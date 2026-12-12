@@ -8,6 +8,8 @@ import {
   Printer,
   Sparkles,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { SMOOTH_EASE } from './MotionPrimitives';
 
 interface ExportReportMenuProps {
   onDownloadExcel: () => Promise<void> | void;
@@ -115,13 +117,22 @@ export const ExportReportMenu: React.FC<ExportReportMenuProps> = ({
         />
       </button>
 
-      {isOpen && (
-        <div
-          role="menu"
-          aria-label="Pilihan ekspor laporan"
-          style={{ left: `${menuStyle.left}px`, width: `${menuStyle.width}px` }}
-          className="absolute mt-2 rounded-[16px] border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-[#F5F5F7] shadow-[0_14px_34px_rgba(0,0,0,0.22)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.6)] p-1.5 z-50"
-        >
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            role="menu"
+            aria-label="Pilihan ekspor laporan"
+            initial={{ opacity: 0, scale: 0.94, y: -6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -4 }}
+            transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+            style={{
+              left: `${menuStyle.left}px`,
+              width: `${menuStyle.width}px`,
+              transformOrigin: 'top right',
+            }}
+            className="absolute mt-2 rounded-[16px] border border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-[#F5F5F7] shadow-[0_14px_34px_rgba(0,0,0,0.22)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.6)] p-1.5 z-50"
+          >
           <button
             type="button"
             role="menuitem"
@@ -227,8 +238,9 @@ export const ExportReportMenu: React.FC<ExportReportMenuProps> = ({
               </span>
             </button>
           )}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

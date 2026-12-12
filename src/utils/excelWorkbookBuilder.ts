@@ -3010,11 +3010,16 @@ function buildSummarySheet(params: {
   return sb.finalize([38, 30, 28, 52], undefined, false);
 }
 
-function formatExcelSwitchingThreshold(item: SwitchingValueItem): string {
+function formatExcelSwitchingThreshold(item: {
+  key: SwitchingValueItem['key'];
+  status: SwitchingValueItem['status'];
+  deltaPct: number | null;
+  thresholdValuePct: number | null;
+}): string {
   if (item.status === 'not_applicable') return 'N/A';
   if (item.status === 'never_feasible') return 'Di luar rentang uji';
   if (item.status === 'always_feasible') {
-    if (item.key === 'revenue') return '-100,0% (NPV selalu > 0)';
+    if (item.key === 'revenue') return '-100,0% (Selalu layak)';
     if (item.key === 'wacc') return '> 300,0%';
     return '> +400,0%';
   }
@@ -3047,7 +3052,7 @@ function buildScenarioAndSensitivitySheet(params: {
 
   sb.addBanner(
     'ANALISIS SKENARIO, BEP, SWITCHING VALUE, TORNADO & MATRIKS SENSITIVITAS',
-    `Proyek: ${idrState.general.projectName || 'Tanpa Nama'} · Uji skenario, titik impas (BEP), batas aman (NPV = 0), peringkat Tornado (±20%), & matriks 2D`,
+    `Proyek: ${idrState.general.projectName || 'Tanpa Nama'} · Uji skenario, titik impas (BEP), batas aman (NPV, IRR & PI), peringkat Tornado (±20%), & matriks 2D`,
     10,
   );
 
@@ -3403,27 +3408,30 @@ function buildScenarioAndSensitivitySheet(params: {
 
   sb.addBlankRow(14);
 
-  // Bagian E: Batas Aman Kelayakan (Switching Value pada NPV = Rp 0)
-  sb.addSectionTitle('E. Batas Aman Kelayakan (Switching Value pada NPV = Rp 0)', 10);
+  // Bagian E: Batas Aman Kelayakan (Switching Value: NPV, IRR & Profitability Index)
+  sb.addSectionTitle('E. Batas Aman Kelayakan (Switching Value: NPV, IRR & Profitability Index)', 10);
+  const waccHeaderPct = `${idrState.general.discountRate.toFixed(1).replace('.', ',')}%`;
   const swHeader = sb.addRow(
     [
       'Variabel Pengujian',
       'Basis Saat Ini',
-      'Ambang Kritis (NPV = 0)',
+      'Sisi NPV (NPV = 0)',
+      `Sisi IRR (IRR = ${waccHeaderPct})`,
+      'Sisi PI (PI = 1,00x)',
       'Status Ketahanan',
-      'Interpretasi & Batas Toleransi Kesalahan',
-      '',
-      '',
+      'Batas Terketat & Interpretasi Toleransi',
       '',
       '',
       '',
     ],
-    { rowRole: 'tableHeader', heightPt: 26 },
+    { rowRole: 'tableHeader', heightPt: 28 },
   );
   sb.setCell(swHeader, 1, styledStr('Basis Saat Ini', { align: 'right' }), { rowRole: 'tableHeader' });
-  sb.setCell(swHeader, 2, styledStr('Ambang Kritis (NPV = 0)', { align: 'right' }), { rowRole: 'tableHeader' });
-  sb.setCell(swHeader, 3, styledStr('Status Ketahanan', { align: 'center' }), { rowRole: 'tableHeader' });
-  sb.merge(swHeader, 4, swHeader, 9);
+  sb.setCell(swHeader, 2, styledStr('Sisi NPV (NPV = 0)', { align: 'right' }), { rowRole: 'tableHeader' });
+  sb.setCell(swHeader, 3, styledStr(`Sisi IRR (IRR = ${waccHeaderPct})`, { align: 'right' }), { rowRole: 'tableHeader' });
+  sb.setCell(swHeader, 4, styledStr('Sisi PI (PI = 1,00x)', { align: 'right' }), { rowRole: 'tableHeader' });
+  sb.setCell(swHeader, 5, styledStr('Status Ketahanan', { align: 'center' }), { rowRole: 'tableHeader' });
+  sb.merge(swHeader, 6, swHeader, 9);
 
   let lastSwRow = swHeader;
   bepReport.switchingValues.forEach((sw, idx) => {
@@ -3449,26 +3457,41 @@ function buildScenarioAndSensitivitySheet(params: {
               ? 'PUNYA BUFFER'
               : 'PERLU PERBAIKAN';
 
+    const colorForCrit = (crit: typeof sw.criteria.npv) =>
+      crit.status === 'not_applicable'
+        ? 'FF64748B'
+        : crit.isSafeBuffer
+          ? 'FF15803D'
+          : 'FFB91C1C';
+
     lastSwRow = sb.addRow(
       [
         styledStr(sw.label, { bold: true }),
         styledStr(sw.baselineDisplay, { align: 'right' }),
-        styledStr(formatExcelSwitchingThreshold(sw), {
+        styledStr(formatExcelSwitchingThreshold({ key: sw.key, ...sw.criteria.npv }), {
           align: 'right',
           bold: true,
-          fontArgb: sw.status === 'not_applicable' ? 'FF64748B' : isSafe ? 'FF15803D' : 'FFB91C1C',
+          fontArgb: colorForCrit(sw.criteria.npv),
+        }),
+        styledStr(formatExcelSwitchingThreshold({ key: sw.key, ...sw.criteria.irr }), {
+          align: 'right',
+          bold: true,
+          fontArgb: colorForCrit(sw.criteria.irr),
+        }),
+        styledStr(formatExcelSwitchingThreshold({ key: sw.key, ...sw.criteria.pi }), {
+          align: 'right',
+          bold: true,
+          fontArgb: colorForCrit(sw.criteria.pi),
         }),
         styledStr(statusText, { role: statusRole, align: 'center' }),
         styledStr(sw.interpretation, { wrap: true }),
         '',
         '',
         '',
-        '',
-        '',
       ],
-      { rowRole: 'data', zebraIndex: idx, heightPt: estimateWrappedHeight(sw.interpretation, 90, 23) },
+      { rowRole: 'data', zebraIndex: idx, heightPt: estimateWrappedHeight(sw.interpretation, 76, 24) },
     );
-    sb.merge(lastSwRow, 4, lastSwRow, 9);
+    sb.merge(lastSwRow, 6, lastSwRow, 9);
   });
   sb.applyOuterBoxBorder(swHeader, 0, lastSwRow, 9, theme.accent);
 

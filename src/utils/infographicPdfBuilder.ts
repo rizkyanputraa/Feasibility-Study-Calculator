@@ -1023,7 +1023,9 @@ function buildAutoWatchpoints(
   return list;
 }
 
-function formatSwitchingHeadline(sw: SwitchingValueItem | undefined): string {
+function formatSwitchingHeadline(
+  sw: Pick<SwitchingValueItem, 'key' | 'status' | 'deltaPct' | 'thresholdValuePct'> | undefined,
+): string {
   if (!sw || sw.status === 'not_applicable') return 'N/A';
   if (sw.status === 'never_feasible') return 'Di luar uji';
   if (sw.status === 'always_feasible') {
@@ -1038,6 +1040,18 @@ function formatSwitchingHeadline(sw: SwitchingValueItem | undefined): string {
     return `${sw.deltaPct >= 0 ? '+' : ''}${formatPdfPercent(sw.deltaPct, 1)}`;
   }
   return '-';
+}
+
+function formatSwitchingCriteriaTriplet(sw: SwitchingValueItem | undefined): string {
+  if (!sw) return '-';
+  const fmtCrit = (crit: SwitchingValueItem['criteria']['npv']) =>
+    formatSwitchingHeadline({
+      key: sw.key,
+      status: crit.status,
+      deltaPct: crit.deltaPct,
+      thresholdValuePct: crit.thresholdValuePct,
+    });
+  return `NPV:${fmtCrit(sw.criteria.npv)} | IRR:${fmtCrit(sw.criteria.irr)} | PI:${fmtCrit(sw.criteria.pi)}`;
 }
 
 function isSwitchingSafe(sw: SwitchingValueItem | undefined): boolean {
@@ -1066,12 +1080,12 @@ function drawSafetyThresholdCard(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Batas Aman Proyek (Switching Value NPV = 0 & Margin of Safety)', x + 4.5, y + 5.4);
+  doc.text('Batas Aman Proyek (Switching Value: NPV, IRR & PI + MoS)', x + 4.5, y + 5.3);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.7);
+  doc.setFontSize(5.5);
   doc.setTextColor(...COLORS.inkMuted);
-  doc.text('Toleransi deviasi asumsi sebelum NPV turun ke Rp 0', x + w - 4.5, y + 5.4, {
+  doc.text('Toleransi deviasi s.d. NPV=0, IRR=WACC, & PI=1,00x', x + w - 4.5, y + 5.3, {
     align: 'right',
   });
 
@@ -1089,17 +1103,6 @@ function drawSafetyThresholdCard(
   const mosKas = bepReport.avgMarginOfSafetyEbitdaPct;
   const mosKasSafe = mosKas !== null && mosKas >= 0;
 
-  const revSub =
-    swRev?.status === 'always_feasible'
-      ? 'NPV > 0 walau omzet -100%'
-      : swRev?.status === 'never_feasible'
-        ? 'Perlu naik > +400%'
-        : swRev?.deltaPct !== null && swRev?.deltaPct !== undefined
-          ? swRev.deltaPct < 0
-            ? `Aman turun s.d. ${Math.abs(swRev.deltaPct).toFixed(1).replace('.', ',')}%`
-            : `Perlu naik min +${swRev.deltaPct.toFixed(1).replace('.', ',')}%`
-          : '-';
-
   const waccSub =
     swWacc?.status === 'found' && swWacc.deltaPct !== null
       ? swWacc.deltaPct >= 0
@@ -1111,19 +1114,26 @@ function drawSafetyThresholdCard(
     ? 'Tidak ada OpEx tetap'
     : swCapex && swCapex.status !== 'not_applicable'
       ? `Batas CapEx: ${formatSwitchingHeadline(swCapex)}`
-      : 'Batas sebelum NPV = Rp 0';
+      : 'Batas terketat NPV, IRR & PI';
 
   const boxes = [
     {
       label: 'Toleransi Pendapatan',
       val: formatSwitchingHeadline(swRev),
-      sub: revSub,
+      mid: formatSwitchingCriteriaTriplet(swRev),
+      sub:
+        swRev?.status === 'found' && swRev.deltaPct !== null && swRev.deltaPct < 0
+          ? `Aman turun s.d. ${Math.abs(swRev.deltaPct).toFixed(1).replace('.', ',')}%`
+          : swRev?.status === 'always_feasible'
+            ? 'Tetap layak walau omzet -100%'
+            : 'Batas terketat NPV, IRR & PI',
       accent: revSafe ? COLORS.emeraldDark : COLORS.roseDark,
       bg: revSafe ? COLORS.emeraldLight : COLORS.roseLight,
     },
     {
       label: 'Batas Maksimal WACC',
       val: formatSwitchingHeadline(swWacc),
+      mid: formatSwitchingCriteriaTriplet(swWacc),
       sub: waccSub,
       accent: waccSafe ? COLORS.blue : COLORS.roseDark,
       bg: waccSafe ? COLORS.blueLight : COLORS.roseLight,
@@ -1131,6 +1141,7 @@ function drawSafetyThresholdCard(
     {
       label: useCapexMain ? 'Batas Kenaikan CapEx' : 'Batas Kenaikan Biaya Ops',
       val: formatSwitchingHeadline(costMain),
+      mid: formatSwitchingCriteriaTriplet(costMain),
       sub: costSub,
       accent: costSafe ? COLORS.amber : COLORS.roseDark,
       bg: costSafe ? COLORS.amberLight : COLORS.roseLight,
@@ -1138,7 +1149,8 @@ function drawSafetyThresholdCard(
     {
       label: 'Margin of Safety (Kas)',
       val: formatPdfPercent(mosKas, 1),
-      sub: `MoS Laba (EBIT): ${formatPdfPercent(bepReport.avgMarginOfSafetyEbitPct, 1)}`,
+      mid: `MoS Laba (EBIT): ${formatPdfPercent(bepReport.avgMarginOfSafetyEbitPct, 1)}`,
+      sub: mosKasSafe ? 'Bantalan di atas BEP kas' : 'Pendapatan di bawah BEP kas',
       accent: mosKasSafe ? COLORS.purple : COLORS.roseDark,
       bg: mosKasSafe ? COLORS.purpleLight : COLORS.roseLight,
     },
@@ -1146,33 +1158,40 @@ function drawSafetyThresholdCard(
 
   const gap = 2.4;
   const boxW = (w - 9 - gap * 3) / 4;
-  const boxY = y + 7.8;
-  const boxH = h - 9.8;
+  const boxY = y + 7.6;
+  const boxH = h - 9.5;
 
   boxes.forEach((b, idx) => {
     const bx = x + 4.5 + idx * (boxW + gap);
     drawCard(doc, bx, boxY, boxW, boxH, { radius: 2, border: COLORS.borderSoft });
 
     doc.setFillColor(...b.bg);
-    doc.roundedRect(bx + 2, boxY + 1.8, boxW - 4, 3.6, 0.8, 0.8, 'F');
+    doc.roundedRect(bx + 2, boxY + 1.5, boxW - 4, 3.4, 0.8, 0.8, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.3);
+    doc.setFontSize(5.2);
     doc.setTextColor(...b.accent);
-    doc.text(truncateTextToWidth(doc, b.label, boxW - 5), bx + boxW / 2, boxY + 4.3, {
+    doc.text(truncateTextToWidth(doc, b.label, boxW - 5), bx + boxW / 2, boxY + 3.9, {
       align: 'center',
     });
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.4);
+    doc.setFontSize(8.8);
     doc.setTextColor(...COLORS.ink);
-    doc.text(truncateTextToWidth(doc, b.val, boxW - 4), bx + boxW / 2, boxY + 10.3, {
+    doc.text(truncateTextToWidth(doc, b.val, boxW - 4), bx + boxW / 2, boxY + 8.7, {
+      align: 'center',
+    });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(4.45);
+    doc.setTextColor(...COLORS.inkSub);
+    doc.text(truncateTextToWidth(doc, b.mid, boxW - 3), bx + boxW / 2, boxY + 12.1, {
       align: 'center',
     });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.1);
+    doc.setFontSize(4.8);
     doc.setTextColor(...COLORS.inkMuted);
-    doc.text(truncateTextToWidth(doc, b.sub, boxW - 4), bx + boxW / 2, boxY + 14.5, {
+    doc.text(truncateTextToWidth(doc, b.sub, boxW - 4), bx + boxW / 2, boxY + 15.1, {
       align: 'center',
     });
   });

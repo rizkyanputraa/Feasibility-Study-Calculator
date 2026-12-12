@@ -52,6 +52,9 @@ import { CustomChartBuilder } from '../CustomChartBuilder';
 import { FinancialRatiosSection } from '../FinancialRatiosSection';
 import { BreakEvenSwitchingSection } from '../BreakEvenSwitchingSection';
 import { TornadoAndMatrixSection } from '../TornadoAndMatrixSection';
+import { AnimatePresence, motion } from 'motion/react';
+import { AutoScrollText } from '../AutoScrollText';
+import { AnimatedNumber, RevealSection, SMOOTH_EASE } from '../MotionPrimitives';
 
 const RISK_LEVEL_BADGE: Record<RiskLevel, string> = {
   Rendah: 'bg-[#34C759]/15 text-[#15803D] dark:bg-[#30D158]/20 dark:text-[#30D158]',
@@ -68,6 +71,7 @@ interface ResultsAnalysisStepProps {
   chartBuilderOpenSignal?: number;
   onOpenPitchView?: () => void;
   onChangeDisplayCurrency?: (currency: CurrencyCode) => void;
+  onNotify?: (text: string, tone?: 'success' | 'info') => void;
 }
 
 export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
@@ -79,6 +83,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   chartBuilderOpenSignal = 0,
   onOpenPitchView,
   onChangeDisplayCurrency,
+  onNotify,
 }) => {
   const [revenueDeltaPct, setRevenueDeltaPct] = useState<number>(0);
   const [opexDeltaPct, setOpexDeltaPct] = useState<number>(0);
@@ -92,9 +97,13 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   const handleDownloadExcel = async () => {
     try {
       await exportToExcel(state, result);
-      setExportMessage('Kertas kerja Excel lengkap (7 sheet) berhasil dibuat dan diunduh.');
+      const msg = 'Kertas kerja Excel lengkap (7 sheet) berhasil dibuat dan diunduh.';
+      setExportMessage(msg);
+      onNotify?.(msg, 'success');
     } catch {
-      setExportMessage('Gagal membuat file Excel. Silakan coba lagi.');
+      const msg = 'Gagal membuat file Excel. Silakan coba lagi.';
+      setExportMessage(msg);
+      onNotify?.(msg, 'info');
     }
     window.setTimeout(() => setExportMessage(null), 4000);
   };
@@ -102,9 +111,13 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   const handleDownloadPdf = async () => {
     try {
       await exportToPdf(state, result);
-      setExportMessage('Laporan PDF berhasil dibuat dan diunduh.');
+      const msg = 'Laporan PDF berhasil dibuat dan diunduh.';
+      setExportMessage(msg);
+      onNotify?.(msg, 'success');
     } catch {
-      setExportMessage('Gagal membuat file PDF. Silakan coba lagi.');
+      const msg = 'Gagal membuat file PDF. Silakan coba lagi.';
+      setExportMessage(msg);
+      onNotify?.(msg, 'info');
     }
     window.setTimeout(() => setExportMessage(null), 4000);
   };
@@ -112,9 +125,13 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   const handleDownloadInfographicPdf = async () => {
     try {
       await exportInfographicToPdf(state, result);
-      setExportMessage('Infografis PDF visual (2 halaman) berhasil dibuat dan diunduh.');
+      const msg = 'Infografis PDF visual (2 halaman) berhasil dibuat dan diunduh.';
+      setExportMessage(msg);
+      onNotify?.(msg, 'success');
     } catch {
-      setExportMessage('Gagal membuat Infografis PDF. Silakan coba lagi.');
+      const msg = 'Gagal membuat Infografis PDF. Silakan coba lagi.';
+      setExportMessage(msg);
+      onNotify?.(msg, 'info');
     }
     window.setTimeout(() => setExportMessage(null), 4000);
   };
@@ -191,7 +208,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   const revenueItemNames = state.revenues.map((r) => r.name || 'Sumber Pendapatan');
   const opexItemNames = state.opex.map((o) => o.name || 'Biaya Operasional');
 
-  const pillarCards = [
+  const pillarCards: Array<{
+    step: number;
+    title: string;
+    metric: string;
+    metricNumeric?: number;
+    icon: React.ComponentType<{ className?: string }>;
+    iconBg: string;
+    tint: string;
+  }> = [
     {
       step: 1,
       title: 'Parameter Umum',
@@ -204,6 +229,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       step: 2,
       title: 'Total Pendapatan',
       metric: fmtMoney(result.totalRevenueNominal, { compact: true }),
+      metricNumeric: result.totalRevenueNominal,
       icon: TrendingUp,
       iconBg: 'bg-gradient-to-br from-[#10B981] to-[#0D9488]',
       tint: 'hover:border-[#10B981]/50 dark:hover:border-[#34D399]/50',
@@ -212,6 +238,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       step: 3,
       title: 'Total Investasi',
       metric: fmtMoney(result.totalInvestmentNominal, { compact: true }),
+      metricNumeric: result.totalInvestmentNominal,
       icon: Layers,
       iconBg: 'bg-gradient-to-br from-[#F59E0B] to-[#EA580C]',
       tint: 'hover:border-[#F59E0B]/50 dark:hover:border-[#FBBF24]/50',
@@ -220,6 +247,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       step: 4,
       title: 'Biaya Operasional',
       metric: fmtMoney(result.totalOpexNominal, { compact: true }),
+      metricNumeric: result.totalOpexNominal,
       icon: Receipt,
       iconBg: 'bg-gradient-to-br from-[#8B5CF6] to-[#EC4899]',
       tint: 'hover:border-[#8B5CF6]/50 dark:hover:border-[#A78BFA]/50',
@@ -241,7 +269,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       {/* Colorful Executive Verdict Card (No Photos) */}
       <div className="ios-surface relative z-30 transition-colors">
         <div
-          className={`relative rounded-t-[22px] p-5 sm:p-6 text-white ${
+          className={`relative rounded-t-[22px] p-5 sm:p-6 text-white transition-colors duration-300 ${
             result.overallFeasible
               ? 'bg-gradient-to-br from-[#0F766E] via-[#059669] to-[#0284C7]'
               : 'bg-gradient-to-br from-[#BE123C] via-[#E11D48] to-[#EA580C]'
@@ -262,22 +290,31 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 Laporan Studi Kelayakan · {state.general.baseYear}–
                 {state.general.baseYear + state.general.duration}
               </span>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-[10px] bg-white/20 backdrop-blur-md text-white tracking-wide">
-                {result.overallFeasible ? (
-                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                ) : (
-                  <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                <span>{result.overallFeasible ? 'PROYEK LAYAK' : 'TIDAK LAYAK'}</span>
-              </span>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={result.overallFeasible ? 'feasible' : 'not-feasible'}
+                  initial={{ opacity: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.92 }}
+                  transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-[10px] bg-white/20 backdrop-blur-md text-white tracking-wide"
+                >
+                  {result.overallFeasible ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{result.overallFeasible ? 'PROYEK LAYAK' : 'TIDAK LAYAK'}</span>
+                </motion.span>
+              </AnimatePresence>
             </div>
 
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <div className="min-w-0">
-                <h2 className="text-xl sm:text-3xl leading-tight font-bold text-white break-words">
+                <h2 className="text-xl sm:text-[26px] leading-tight font-bold text-white break-words">
                   {state.general.projectName.trim() || 'Laporan Kelayakan Proyek'}
                 </h2>
-                <p className="text-xs sm:text-sm text-white/90 mt-1.5 font-mono tabular-nums">
+                <p className="text-xs sm:text-sm text-white/90 mt-1.5 tabular-nums">
                   NPV {fmtMoney(result.npv)} · IRR{' '}
                   {result.irr.value !== null ? formatPercent(result.irr.value) : '—'} · Payback{' '}
                   {result.simplePayback.formatted}
@@ -318,7 +355,10 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     onDownloadExcel={handleDownloadExcel}
                     onDownloadInfographicPdf={handleDownloadInfographicPdf}
                     onDownloadPdf={handleDownloadPdf}
-                    onDownloadCsv={() => exportToCsv(state, result)}
+                    onDownloadCsv={() => {
+                      exportToCsv(state, result);
+                      onNotify?.('File CSV arus kas berhasil diunduh.', 'success');
+                    }}
                     onPrint={handleBrowserPrint}
                     variant="hero"
                   />
@@ -351,24 +391,24 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
           <div className="pt-4 border-t border-slate-100 dark:border-white/[0.08] grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <div>
               <span className="text-slate-500 dark:text-slate-400 block">Total Investasi Nominal</span>
-              <span className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                {fmtMoney(result.totalInvestmentNominal)}
+              <span className="mt-0.5 block text-base sm:text-lg font-bold font-kpi text-slate-900 dark:text-white">
+                <AnimatedNumber value={result.totalInvestmentNominal} format={(v) => fmtMoney(v)} />
               </span>
             </div>
             <div>
               <span className="text-slate-500 dark:text-slate-400 block">
                 Total Pendapatan ({state.general.duration} Thn)
               </span>
-              <span className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                {fmtMoney(result.totalRevenueNominal)}
+              <span className="mt-0.5 block text-base sm:text-lg font-bold font-kpi text-slate-900 dark:text-white">
+                <AnimatedNumber value={result.totalRevenueNominal} format={(v) => fmtMoney(v)} />
               </span>
             </div>
             <div>
               <span className="text-slate-500 dark:text-slate-400 block">
                 Total Biaya Operasional ({state.general.duration} Thn)
               </span>
-              <span className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                {fmtMoney(result.totalOpexNominal)}
+              <span className="mt-0.5 block text-base sm:text-lg font-bold font-kpi text-slate-900 dark:text-white">
+                <AnimatedNumber value={result.totalOpexNominal} format={(v) => fmtMoney(v)} />
               </span>
             </div>
             <div>
@@ -376,13 +416,13 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 Total Laba Bersih Kumulatif
               </span>
               <span
-                className={`text-sm font-bold font-mono tabular-nums ${
+                className={`mt-0.5 block text-base sm:text-lg font-bold font-kpi ${
                   result.totalNetProfitNominal >= 0
                     ? 'text-[#15803D] dark:text-[#30D158]'
                     : 'text-[#C81E1E] dark:text-[#FF6961]'
                 }`}
               >
-                {fmtMoney(result.totalNetProfitNominal)}
+                <AnimatedNumber value={result.totalNetProfitNominal} format={(v) => fmtMoney(v)} />
               </span>
             </div>
           </div>
@@ -406,12 +446,19 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <IconComponent className="w-5 h-5" aria-hidden="true" />
               </div>
               <div className="min-w-0 flex-1">
-                <span className="block text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                <AutoScrollText className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   {pillar.title}
-                </span>
-                <span className="block text-sm sm:text-base font-bold font-mono tabular-nums text-[#1C1C1E] dark:text-white truncate mt-0.5">
-                  {pillar.metric}
-                </span>
+                </AutoScrollText>
+                <AutoScrollText className="text-sm sm:text-base font-bold font-kpi text-[#1C1C1E] dark:text-white mt-0.5">
+                  {typeof pillar.metricNumeric === 'number' ? (
+                    <AnimatedNumber
+                      value={pillar.metricNumeric}
+                      format={(v) => fmtMoney(v, { compact: true })}
+                    />
+                  ) : (
+                    pillar.metric
+                  )}
+                </AutoScrollText>
               </div>
               <ChevronRight
                 className="w-4 h-4 text-slate-400 group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] shrink-0 transition-colors"
@@ -423,6 +470,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
       </div>
 
       {/* Charts Grid */}
+      <RevealSection>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Chart (a): Pendapatan vs Biaya per Tahun */}
         <div className="ios-surface p-5 sm:p-6 transition-colors">
@@ -475,7 +523,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
         </div>
 
         {/* Chart (b): Arus Kas Kumulatif + Payback Marker */}
-        <div className="ios-surface p-5 sm:p-6 transition-colors">
+        <div id="section-payback-chart" className="scroll-mt-24 ios-surface p-5 sm:p-6 transition-colors">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
             <div>
               <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white">
@@ -487,7 +535,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </p>
             </div>
             {result.simplePayback.achieved && (
-              <span className="text-xs sm:text-sm font-semibold text-[#15803D] dark:text-[#30D158] font-mono tabular-nums">
+              <span className="text-xs sm:text-sm font-semibold text-[#15803D] dark:text-[#30D158] tabular-nums">
                 Titik impas: {result.simplePayback.formatted}
               </span>
             )}
@@ -547,22 +595,29 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
           </div>
         </div>
       </div>
+      </RevealSection>
 
       {/* Tabel & Grafik Rasio Keuangan Tahunan */}
-      <FinancialRatiosSection state={state} result={result} isDark={isDark} />
+      <RevealSection>
+        <FinancialRatiosSection state={state} result={result} isDark={isDark} />
+      </RevealSection>
 
       {/* Pembuat Grafik Kustom Interaktif */}
-      <CustomChartBuilder
-        state={state}
-        result={result}
-        isDark={isDark}
-        charts={state.customCharts ?? []}
-        onChangeCharts={onChangeCustomCharts}
-        openRequestCounter={chartBuilderOpenSignal}
-      />
+      <RevealSection>
+        <CustomChartBuilder
+          state={state}
+          result={result}
+          isDark={isDark}
+          charts={state.customCharts ?? []}
+          onChangeCharts={onChangeCustomCharts}
+          openRequestCounter={chartBuilderOpenSignal}
+          onNotify={onNotify}
+        />
+      </RevealSection>
 
       {/* Analisis Sensitivitas */}
-      <div className="ios-surface p-5 sm:p-6 transition-colors">
+      <RevealSection>
+      <div id="section-sensitivity-sim" className="scroll-mt-24 ios-surface p-5 sm:p-6 transition-colors">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-black/[0.06] dark:border-white/[0.08] pb-4 mb-5">
           <div>
             <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white flex items-center">
@@ -598,7 +653,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <label htmlFor="sens-revenue" className="font-semibold text-[#1C1C1E] dark:text-slate-100">
                   Perubahan Pendapatan
                 </label>
-                <span className="font-mono tabular-nums font-bold text-[#15803D] dark:text-[#30D158]">
+                <span className="tabular-nums font-bold text-[#15803D] dark:text-[#30D158]">
                   {revenueDeltaPct > 0 ? `+${revenueDeltaPct}%` : `${revenueDeltaPct}%`}
                 </span>
               </div>
@@ -618,7 +673,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     key={preset}
                     type="button"
                     onClick={() => setRevenueDeltaPct(preset)}
-                    className={`flex-1 py-1 rounded-[9px] text-xs font-mono tabular-nums font-semibold transition-colors cursor-pointer ${
+                    className={`flex-1 py-1 rounded-[9px] text-xs tabular-nums font-semibold transition-colors cursor-pointer ${
                       revenueDeltaPct === preset
                         ? 'bg-[#34C759]/18 text-[#15803D] dark:bg-[#30D158]/25 dark:text-[#30D158]'
                         : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
@@ -635,7 +690,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <label htmlFor="sens-opex" className="font-semibold text-[#1C1C1E] dark:text-slate-100">
                   Perubahan Biaya Operasional
                 </label>
-                <span className="font-mono tabular-nums font-bold text-[#D97706] dark:text-[#FBBF24]">
+                <span className="tabular-nums font-bold text-[#D97706] dark:text-[#FBBF24]">
                   {opexDeltaPct > 0 ? `+${opexDeltaPct}%` : `${opexDeltaPct}%`}
                 </span>
               </div>
@@ -655,7 +710,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     key={preset}
                     type="button"
                     onClick={() => setOpexDeltaPct(preset)}
-                    className={`flex-1 py-1 rounded-[9px] text-xs font-mono tabular-nums font-semibold transition-colors cursor-pointer ${
+                    className={`flex-1 py-1 rounded-[9px] text-xs tabular-nums font-semibold transition-colors cursor-pointer ${
                       opexDeltaPct === preset
                         ? 'bg-[#FF9500]/18 text-[#B45309] dark:bg-[#FF9F0A]/25 dark:text-[#FBBF24]'
                         : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
@@ -678,12 +733,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               }`}
             >
               <span className="text-xs text-slate-500 dark:text-slate-400 block">NPV Skenario</span>
-              <span className="mt-1 block text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                {fmtMoney(sensitivity.npv)}
+              <span className="mt-1 block text-base sm:text-lg font-bold font-kpi text-slate-900 dark:text-white">
+                <AnimatedNumber value={sensitivity.npv} format={(v) => fmtMoney(v)} />
               </span>
-              <span className="mt-1 block text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                Selisih: {npvDelta >= 0 ? '+' : ''}
-                {fmtMoney(npvDelta)}
+              <span className="mt-1 block text-xs font-kpi text-slate-600 dark:text-slate-300">
+                Selisih:{' '}
+                <AnimatedNumber
+                  value={npvDelta}
+                  format={(v) => `${v >= 0 ? '+' : ''}${fmtMoney(v)}`}
+                />
               </span>
             </div>
 
@@ -697,10 +755,12 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               }`}
             >
               <span className="text-xs text-slate-500 dark:text-slate-400 block">IRR Skenario</span>
-              <span className="mt-1 block text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                {sensitivity.irr.value !== null
-                  ? formatPercent(sensitivity.irr.value)
-                  : 'Tidak ditemukan'}
+              <span className="mt-1 block text-base sm:text-lg font-bold font-kpi text-slate-900 dark:text-white">
+                <AnimatedNumber
+                  value={sensitivity.irr.value}
+                  format={(v) => formatPercent(v)}
+                  fallback="Tidak ditemukan"
+                />
               </span>
               <span className="mt-1 block text-xs text-slate-600 dark:text-slate-300">
                 WACC: {formatPercent(state.general.discountRate, 1)}
@@ -708,45 +768,60 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
             </div>
 
             <div
-              className={`rounded-2xl border p-3.5 ${
+              className={`rounded-2xl border p-3.5 transition-colors duration-200 ${
                 sensitivity.overallFeasible
                   ? 'border-[#34C759]/35 bg-[#EFFAF3] dark:border-[#30D158]/35 dark:bg-[#11281B]'
                   : 'border-[#FF3B30]/35 bg-[#FEF2F2] dark:border-[#FF453A]/35 dark:bg-[#2B1416]'
               }`}
             >
               <span className="text-xs text-slate-500 dark:text-slate-400 block">Status Skenario</span>
-              <span
-                className={`mt-1 inline-flex items-center gap-1 text-sm font-bold ${
-                  sensitivity.overallFeasible
-                    ? 'text-[#15803D] dark:text-[#30D158]'
-                    : 'text-[#C81E1E] dark:text-[#FF6961]'
-                }`}
-              >
-                {sensitivity.overallFeasible ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#34C759] dark:text-[#30D158]" aria-hidden="true" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A]" aria-hidden="true" />
-                )}
-                <span>{sensitivity.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</span>
-              </span>
-              <span className="mt-1 block text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                PI: {formatIndex(sensitivity.pi)}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={sensitivity.overallFeasible ? 'sens-ok' : 'sens-no'}
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                  className={`mt-1 inline-flex items-center gap-1 text-base font-bold ${
+                    sensitivity.overallFeasible
+                      ? 'text-[#15803D] dark:text-[#30D158]'
+                      : 'text-[#C81E1E] dark:text-[#FF6961]'
+                  }`}
+                >
+                  {sensitivity.overallFeasible ? (
+                    <CheckCircle2 className="w-4 h-4 text-[#34C759] dark:text-[#30D158]" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A]" aria-hidden="true" />
+                  )}
+                  <span>{sensitivity.overallFeasible ? 'LAYAK' : 'TIDAK LAYAK'}</span>
+                </motion.span>
+              </AnimatePresence>
+              <span className="mt-1 block text-xs font-kpi text-slate-600 dark:text-slate-300">
+                PI: <AnimatedNumber value={sensitivity.pi} format={(v) => formatIndex(v)} />
               </span>
             </div>
           </div>
         </div>
       </div>
+      </RevealSection>
 
       {/* Perbandingan Skenario (Pesimis, Moderat, Optimis) */}
-      <ScenarioComparisonSection state={state} isDark={isDark} />
+      <RevealSection>
+        <ScenarioComparisonSection state={state} isDark={isDark} />
+      </RevealSection>
 
       {/* Diagram Tornado & Matriks Sensitivitas 2D */}
-      <TornadoAndMatrixSection state={state} result={result} />
+      <RevealSection>
+        <TornadoAndMatrixSection state={state} result={result} />
+      </RevealSection>
 
       {/* Analisa Titik Impas (BEP) & Batas Aman (Switching Value) */}
-      <BreakEvenSwitchingSection state={state} result={result} isDark={isDark} />
+      <RevealSection>
+        <BreakEvenSwitchingSection state={state} result={result} isDark={isDark} />
+      </RevealSection>
 
       {/* Ringkasan Catatan Asumsi & Profil Risiko */}
+      <RevealSection>
       <div
         data-testid="results-notes-card"
         className="ios-surface p-5 sm:p-6 space-y-4 transition-colors"
@@ -815,25 +890,29 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 <table className="w-full border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
-                      <th className="py-2 px-3 text-left font-semibold">Risiko Bisnis</th>
-                      <th className="py-2 px-3 text-center font-semibold w-28">Dampak</th>
-                      <th className="py-2 px-3 text-left font-semibold">Rencana Mitigasi</th>
+                      <th className="py-2 px-2.5 sm:px-3 text-left font-semibold">
+                        <div className="w-[112px] sm:w-auto">Risiko Bisnis</div>
+                      </th>
+                      <th className="py-2 px-2 sm:px-3 text-center font-semibold w-20 sm:w-28">Dampak</th>
+                      <th className="py-2 px-2.5 sm:px-3 text-left font-semibold min-w-[140px]">Rencana Mitigasi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                     {state.notes.risks.map((item) => (
                       <tr key={item.id}>
-                        <td className="py-2 px-3 text-slate-800 dark:text-slate-200 font-medium">
-                          {item.risk || '—'}
+                        <td className="py-2 px-2.5 sm:px-3 text-slate-800 dark:text-slate-200 font-medium">
+                          <div className="w-[112px] sm:w-auto break-words leading-snug">
+                            {item.risk || '—'}
+                          </div>
                         </td>
-                        <td className="py-2 px-3 text-center">
+                        <td className="py-2 px-2 sm:px-3 text-center">
                           <span
                             className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-md ${RISK_LEVEL_BADGE[item.level]}`}
                           >
                             {item.level}
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">
+                        <td className="py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 leading-snug">
                           {item.mitigation || '—'}
                         </td>
                       </tr>
@@ -845,9 +924,11 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
           </div>
         )}
       </div>
+      </RevealSection>
 
       {/* Tabel Proyeksi Arus Kas Lengkap */}
-      <div className="ios-surface p-5 sm:p-6 transition-colors">
+      <RevealSection>
+      <div id="section-cashflow-table" className="scroll-mt-24 ios-surface p-5 sm:p-6 transition-colors">
         <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="text-base sm:text-lg font-semibold text-[#1C1C1E] dark:text-white">
@@ -863,13 +944,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
           <table className="w-full border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E] border-b border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-slate-300">
-                <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-3 text-left font-semibold whitespace-nowrap min-w-[230px] border-r border-slate-200 dark:border-white/[0.1]">
-                  Komponen Proyeksi
+                <th className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-left font-semibold border-r border-slate-200 dark:border-white/[0.1]">
+                  <div className="w-[112px] sm:w-auto sm:min-w-[210px] whitespace-normal sm:whitespace-nowrap leading-snug">
+                    Komponen Proyeksi
+                  </div>
                 </th>
                 {result.cashFlows.map((cf) => (
                   <th
                     key={cf.yearIndex}
-                    className="py-2.5 px-3 text-right font-semibold whitespace-nowrap min-w-[135px]"
+                    className="py-2.5 px-2.5 sm:px-3 text-right font-semibold whitespace-nowrap min-w-[108px] sm:min-w-[135px]"
                   >
                     <div>Thn {cf.yearIndex}</div>
                     <div className="text-xs font-normal text-slate-400 dark:text-slate-500">
@@ -882,13 +965,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
               {revenueItemNames.map((name, idx) => (
                 <tr key={`rev-row-${idx}`} className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                    Pendapatan: {name}
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                    <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                      Pendapatan: {name}
+                    </div>
                   </td>
                   {result.cashFlows.map((cf) => (
                     <td
                       key={cf.yearIndex}
-                      className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                      className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
                     >
                       {fmtMoney(cf.revenuesBySource[idx]?.amount ?? 0)}
                     </td>
@@ -896,13 +981,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 </tr>
               ))}
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
-                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
-                  Total Pendapatan
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-2.5 sm:px-3 text-slate-900 dark:text-white border-r border-slate-200 dark:border-white/[0.1]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Total Pendapatan
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                   >
                     {fmtMoney(cf.totalRevenue)}
                   </td>
@@ -911,13 +998,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
 
               {opexItemNames.map((name, idx) => (
                 <tr key={`opex-row-${idx}`} className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                    Biaya: {name}
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                    <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                      Biaya: {name}
+                    </div>
                   </td>
                   {result.cashFlows.map((cf) => (
                     <td
                       key={cf.yearIndex}
-                      className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                      className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
                     >
                       {fmtMoney(cf.opexByItem[idx]?.amount ?? 0)}
                     </td>
@@ -926,13 +1015,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               ))}
               {state.general.enableRevenueSharing && (
                 <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-[#7E22CE] dark:text-[#D8B4FE] whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                    Biaya: Revenue Sharing ({formatPercent(state.general.revenueSharingRate ?? 0, 1)} Pend. Kotor)
+                  <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-[#7E22CE] dark:text-[#D8B4FE] border-r border-slate-100 dark:border-white/[0.08]">
+                    <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                      Biaya: Revenue Sharing ({formatPercent(state.general.revenueSharingRate ?? 0, 1)} Pend. Kotor)
+                    </div>
                   </td>
                   {result.cashFlows.map((cf) => (
                     <td
                       key={cf.yearIndex}
-                      className="py-2 px-3 text-right font-mono tabular-nums text-[#7E22CE] dark:text-[#D8B4FE] whitespace-nowrap"
+                      className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-[#7E22CE] dark:text-[#D8B4FE] whitespace-nowrap"
                     >
                       {fmtMoney(cf.revenueSharing)}
                     </td>
@@ -940,13 +1031,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                 </tr>
               )}
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
-                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
-                  Total Biaya Operasional
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-2.5 sm:px-3 text-slate-900 dark:text-white border-r border-slate-200 dark:border-white/[0.1]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Total Biaya Operasional
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                   >
                     {fmtMoney(cf.totalOpex)}
                   </td>
@@ -954,19 +1047,19 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="font-semibold hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  <span className="inline-flex items-center">
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-900 dark:text-white border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
                     EBITDA
                     <InfoTooltip
                       term="EBITDA"
                       description="Laba sebelum bunga, pajak, dan penyusutan (Total Pendapatan dikurangi Total Biaya Operasional)."
                     />
-                  </span>
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-900 dark:text-white whitespace-nowrap"
                   >
                     {fmtMoney(cf.ebitda)}
                   </td>
@@ -974,13 +1067,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  Penyusutan (Garis Lurus)
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Penyusutan (Garis Lurus)
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
                   >
                     {fmtMoney(cf.depreciation)}
                   </td>
@@ -988,13 +1083,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  Laba Kena Pajak
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-200 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Laba Kena Pajak
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                    className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                       cf.taxableIncome < 0
                         ? 'text-[#C81E1E] dark:text-[#FF6961]'
                         : 'text-slate-800 dark:text-slate-200'
@@ -1006,13 +1103,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  Pajak Penghasilan ({state.general.taxRate}%)
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Pajak Penghasilan ({state.general.taxRate}%)
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap"
                   >
                     {fmtMoney(cf.tax)}
                   </td>
@@ -1020,13 +1119,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/70 font-semibold">
-                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
-                  Laba Bersih
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2 px-2.5 sm:px-3 text-slate-900 dark:text-white border-r border-slate-200 dark:border-white/[0.1]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Laba Bersih
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                    className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                       cf.netIncome < 0
                         ? 'text-[#C81E1E] dark:text-[#FF6961]'
                         : 'text-slate-900 dark:text-white'
@@ -1038,13 +1139,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  Investasi & Modal Kerja (Keluar)
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Investasi & Modal Kerja (Keluar)
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-[#C81E1E] dark:text-[#FF6961] whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-[#C81E1E] dark:text-[#FF6961] whitespace-nowrap"
                   >
                     {cf.investmentOutflow > 0 ? `-${fmtMoney(cf.investmentOutflow)}` : fmtMoney(0)}
                   </td>
@@ -1052,13 +1155,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  Nilai Sisa & Pengembalian Modal Kerja
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Nilai Sisa & Pengembalian Modal Kerja
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-[#15803D] dark:text-[#30D158] whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-[#15803D] dark:text-[#30D158] whitespace-nowrap"
                   >
                     {fmtMoney(cf.salvageInflow + cf.workingCapitalReturnInflow)}
                   </td>
@@ -1066,13 +1171,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="bg-[#EFFAF3] dark:bg-[#11281B] font-bold">
-                <td className="sticky left-0 z-10 bg-[#EFFAF3] dark:bg-[#11281B] py-2.5 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-[#34C759]/20 dark:border-[#30D158]/25">
-                  Arus Kas Bersih (Net Cash Flow)
+                <td className="sticky left-0 z-10 bg-[#EFFAF3] dark:bg-[#11281B] py-2.5 px-2.5 sm:px-3 text-slate-900 dark:text-white border-r border-[#34C759]/20 dark:border-[#30D158]/25">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Arus Kas Bersih (Net Cash Flow)
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                    className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                       cf.netCashFlow >= 0
                         ? 'text-[#15803D] dark:text-[#30D158]'
                         : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -1084,13 +1191,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50 font-medium">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-800 dark:text-slate-200 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  Arus Kas Kumulatif
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Arus Kas Kumulatif
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                    className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                       cf.cumulativeCashFlow >= 0
                         ? 'text-[#15803D] dark:text-[#30D158]'
                         : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -1102,13 +1211,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-600 dark:text-slate-400 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  Faktor Diskonto (r = {formatPercent(state.general.discountRate, 1)})
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-600 dark:text-slate-400 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    Faktor Diskonto (r = {formatPercent(state.general.discountRate, 1)})
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className="py-2 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap"
+                    className="py-2 px-2.5 sm:px-3 text-right tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap"
                   >
                     {cf.discountFactor.toFixed(4)}
                   </td>
@@ -1116,13 +1227,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="hover:bg-[#F9F9FB] dark:hover:bg-[#2C2C2E]/50">
-                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-100 dark:border-white/[0.08]">
-                  PV Arus Kas
+                <td className="sticky left-0 z-10 bg-white dark:bg-[#1C1C1E] py-2 px-2.5 sm:px-3 text-slate-700 dark:text-slate-300 border-r border-slate-100 dark:border-white/[0.08]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    PV Arus Kas
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                    className={`py-2 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                       cf.pvCashFlow >= 0
                         ? 'text-slate-800 dark:text-slate-200'
                         : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -1134,13 +1247,15 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
               </tr>
 
               <tr className="bg-[#F9F9FB] dark:bg-[#2C2C2E]/80 font-bold">
-                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-3 text-slate-900 dark:text-white whitespace-nowrap border-r border-slate-200 dark:border-white/[0.1]">
-                  PV Kumulatif (NPV Berjalan)
+                <td className="sticky left-0 z-10 bg-[#F9F9FB] dark:bg-[#2C2C2E] py-2.5 px-2.5 sm:px-3 text-slate-900 dark:text-white border-r border-slate-200 dark:border-white/[0.1]">
+                  <div className="w-[112px] sm:w-auto whitespace-normal sm:whitespace-nowrap leading-snug break-words">
+                    PV Kumulatif (NPV Berjalan)
+                  </div>
                 </td>
                 {result.cashFlows.map((cf) => (
                   <td
                     key={cf.yearIndex}
-                    className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                    className={`py-2.5 px-2.5 sm:px-3 text-right tabular-nums whitespace-nowrap ${
                       cf.cumulativePv >= 0
                         ? 'text-[#15803D] dark:text-[#30D158]'
                         : 'text-[#C81E1E] dark:text-[#FF6961]'
@@ -1154,6 +1269,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
           </table>
         </div>
       </div>
+      </RevealSection>
     </div>
   );
 };

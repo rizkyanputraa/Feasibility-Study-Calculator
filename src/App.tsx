@@ -59,7 +59,15 @@ import { PrintReport } from './components/PrintReport';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { AiDocumentImportModal } from './components/AiDocumentImportModal';
 import { ShareSaveModal } from './components/ShareSaveModal';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { PitchViewModal } from './components/PitchViewModal';
+import { AutoScrollText } from './components/AutoScrollText';
+import {
+  IOS_SPRING,
+  SMOOTH_EASE,
+  ToastBanner,
+  type ToastNotice,
+} from './components/MotionPrimitives';
 import {
   clearShareTokenFromLocation,
   decodeProjectShareToken,
@@ -94,7 +102,14 @@ export default function App() {
     activeProjectId: string;
   }>(() => loadInitialProjectWorkspace());
   const [isDark, setIsDark] = useState<boolean>(() => loadInitialDarkMode());
-  const [activeStep, setActiveStep] = useState<number>(0);
+  const [[activeStep, stepDirection], setStepState] = useState<[number, number]>([0, 1]);
+  const setActiveStep = (next: number | ((prev: number) => number)) => {
+    setStepState(([prev]) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      if (resolved === prev) return [prev, 0];
+      return [resolved, resolved > prev ? 1 : -1];
+    });
+  };
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [isProjectsModalOpen, setIsProjectsModalOpen] = useState<boolean>(false);
   const [isAiImportOpen, setIsAiImportOpen] = useState<boolean>(false);
@@ -105,8 +120,54 @@ export default function App() {
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
   const [isRefreshingRates, setIsRefreshingRates] = useState<boolean>(false);
   const [rateRefreshError, setRateRefreshError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const latestLiveRatesRef = useRef<LiveExchangeRatesResponse | null>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const navStepRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const hasMountedStepRef = useRef(false);
+  const skipScrollTopRef = useRef(false);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = (text: string, tone: 'success' | 'info' = 'success') => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id: Date.now(), text, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasMountedStepRef.current) {
+      hasMountedStepRef.current = true;
+      return;
+    }
+    const behavior: ScrollBehavior = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches
+      ? 'auto'
+      : 'smooth';
+    navStepRefs.current[activeStep]?.scrollIntoView({
+      behavior,
+      inline: 'center',
+      block: 'nearest',
+    });
+    if (skipScrollTopRef.current) {
+      skipScrollTopRef.current = false;
+    } else {
+      window.scrollTo({ top: 0, behavior });
+    }
+  }, [activeStep]);
 
   useEffect(() => {
     if (!isMoreMenuOpen) return;
@@ -128,14 +189,40 @@ export default function App() {
 
   const handleOpenChartBuilder = () => {
     setIsMoreMenuOpen(false);
+    skipScrollTopRef.current = true;
     setActiveStep(5);
     setChartBuilderSignal((prev) => prev + 1);
+    const behavior: ScrollBehavior = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches
+      ? 'auto'
+      : 'smooth';
     window.setTimeout(() => {
       document.getElementById('custom-chart-builder')?.scrollIntoView({
-        behavior: 'smooth',
+        behavior,
         block: 'start',
       });
-    }, 90);
+    }, 260);
+  };
+
+  const handleNavigateStep = (step: number, sectionId?: string) => {
+    if (sectionId) {
+      skipScrollTopRef.current = true;
+      setActiveStep(step);
+      const behavior: ScrollBehavior = window.matchMedia(
+        '(prefers-reduced-motion: reduce)',
+      ).matches
+        ? 'auto'
+        : 'smooth';
+      window.setTimeout(() => {
+        document.getElementById(sectionId)?.scrollIntoView({
+          behavior,
+          block: 'start',
+        });
+      }, 260);
+    } else {
+      setActiveStep(step);
+    }
   };
 
   const activeProject = useMemo(
@@ -293,6 +380,7 @@ export default function App() {
           exchangeRatesSource: live.source,
         },
       }));
+      showToast('Kurs valas terkini berhasil diperbarui.', 'success');
     } catch (err) {
       setRateRefreshError(
         err instanceof Error
@@ -307,6 +395,19 @@ export default function App() {
   // Real-time feasibility calculation (no "Calculate" button needed)
   const result = useMemo(() => calculateFeasibility(state), [state]);
   const validation = useMemo(() => validateProjectState(state), [state]);
+  const firstErrorStep = useMemo(() => {
+    const generalErrorKeys = Object.keys(validation.general);
+    if (generalErrorKeys.some((k) => k !== 'revenueSharingRate')) return 1;
+    if (Object.keys(validation.revenues).length > 0) return 2;
+    if (Object.keys(validation.investments).length > 0) return 3;
+    if (
+      Object.keys(validation.opex).length > 0 ||
+      Boolean(validation.general.revenueSharingRate)
+    ) {
+      return 4;
+    }
+    return null;
+  }, [validation]);
 
   const handleDurationChange = (newDuration: number) => {
     const clamped = Math.max(1, Math.min(30, Math.round(newDuration || 1)));
@@ -342,6 +443,7 @@ export default function App() {
   const handleLoadSample = () => {
     setState(applyLiveRatesIfAuto(createSampleProjectState()));
     setConfirmReset(false);
+    showToast('Contoh data proyek berhasil dimuat.', 'success');
   };
 
   const handleReset = () => {
@@ -354,6 +456,7 @@ export default function App() {
     setState(empty);
     setActiveStep(1);
     setConfirmReset(false);
+    showToast('Data proyek direset menjadi kosong.', 'info');
   };
 
   const handleCreateProject = (newState: ProjectState) => {
@@ -380,6 +483,7 @@ export default function App() {
         activeProjectId: cloned.id,
       };
     });
+    showToast('Salinan proyek berhasil dibuat.', 'success');
   };
 
   const handleDeleteProject = (id: string) => {
@@ -396,7 +500,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F2F2F7] dark:bg-[#000000] text-[#1C1C1E] dark:text-[#F5F5F7] flex flex-col transition-colors duration-200">
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-[#F2F2F7] dark:bg-[#000000] text-[#1C1C1E] dark:text-[#F5F5F7] flex flex-col overflow-x-clip transition-colors duration-200">
       {/* Clean Translucent Top Bar */}
       <header className="bg-white/85 dark:bg-[#1C1C1E]/90 backdrop-blur-2xl border-b border-black/[0.06] dark:border-white/[0.08] print:hidden transition-colors relative z-40">
         <div className="w-full px-3 sm:px-5 lg:px-6 py-2 sm:py-2.5 space-y-2 sm:space-y-0">
@@ -415,9 +520,9 @@ export default function App() {
                   <TrendingUp className="w-4 h-4 sm:w-4.5 sm:h-4.5" aria-hidden="true" />
                 </span>
                 <span className="flex flex-col min-w-0">
-                  <span className="text-sm sm:text-lg font-bold tracking-tight text-[#1C1C1E] dark:text-white leading-tight truncate">
+                  <AutoScrollText className="text-sm sm:text-lg font-bold tracking-tight text-[#1C1C1E] dark:text-white leading-tight">
                     Feasibility Study
-                  </span>
+                  </AutoScrollText>
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400 leading-tight hidden md:block">
                     Kalkulator Kelayakan Bisnis
                   </span>
@@ -436,9 +541,9 @@ export default function App() {
                 className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 min-h-[40px] rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-left transition-colors min-w-0 max-w-[220px] md:max-w-[290px] cursor-pointer"
               >
                 <FolderKanban className="w-4 h-4 text-[#5856D6] dark:text-[#A78BFA] shrink-0" aria-hidden="true" />
-                <span className="truncate text-sm font-semibold text-[#1C1C1E] dark:text-white">
+                <AutoScrollText className="text-sm font-semibold text-[#1C1C1E] dark:text-white">
                   {state.general.projectName.trim() || 'Proyek Tanpa Nama'}
-                </span>
+                </AutoScrollText>
                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                   ({workspace.projects.length})
                 </span>
@@ -488,71 +593,83 @@ export default function App() {
                   <span className="hidden md:inline">Alat</span>
                 </button>
 
-              {isMoreMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 mt-2 w-60 rounded-[18px] bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.12] shadow-[0_12px_32px_rgba(0,0,0,0.16)] p-1.5 z-50"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsMoreMenuOpen(false);
-                      setIsPitchViewOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+              <AnimatePresence>
+                {isMoreMenuOpen && (
+                  <motion.div
+                    role="menu"
+                    initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                    transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                    style={{ transformOrigin: 'top right' }}
+                    className="absolute right-0 mt-2 w-60 rounded-[18px] bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.12] shadow-[0_12px_32px_rgba(0,0,0,0.16)] p-1.5 z-50"
                   >
-                    <Presentation className="w-4 h-4 text-[#007AFF] dark:text-[#64D2FF] shrink-0" aria-hidden="true" />
-                    <span>Mode Presentasi (Pitch)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleOpenChartBuilder}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
-                  >
-                    <BarChart3 className="w-4 h-4 text-[#0F766E] dark:text-[#64D2FF] shrink-0" aria-hidden="true" />
-                    <span>Buat Grafik Kustom</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      handleLoadSample();
-                      setIsMoreMenuOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
-                  >
-                    <Database className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" aria-hidden="true" />
-                    <span>Muat Contoh Data Proyek</span>
-                  </button>
-
-                  <div className="my-1 border-t border-black/[0.06] dark:border-white/[0.08]" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      if (confirmReset) {
-                        handleReset();
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
                         setIsMoreMenuOpen(false);
-                      } else {
-                        handleReset();
-                      }
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                      confirmReset
-                        ? 'bg-[#FF3B30] text-white'
-                        : 'text-[#C81E1E] dark:text-[#FF6961] hover:bg-[#FF3B30]/10'
-                    }`}
-                  >
-                    <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{confirmReset ? 'Klik Lagi untuk Reset Kosong' : 'Reset Data Proyek'}</span>
-                  </button>
-                </div>
-              )}
+                        setIsPitchViewOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                    >
+                      <Presentation className="w-4 h-4 text-[#007AFF] dark:text-[#64D2FF] shrink-0" aria-hidden="true" />
+                      <span>Mode Presentasi (Pitch)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleOpenChartBuilder}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                    >
+                      <BarChart3 className="w-4 h-4 text-[#0F766E] dark:text-[#64D2FF] shrink-0" aria-hidden="true" />
+                      <span>Buat Grafik Kustom</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        handleLoadSample();
+                        setIsMoreMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                    >
+                      <Database className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" aria-hidden="true" />
+                      <span>Muat Contoh Data Proyek</span>
+                    </button>
+
+                    <div className="my-1 border-t border-black/[0.06] dark:border-white/[0.08]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        if (confirmReset) {
+                          handleReset();
+                          setIsMoreMenuOpen(false);
+                        } else {
+                          handleReset();
+                        }
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-semibold active:scale-[0.98] transition-all cursor-pointer ${
+                        confirmReset
+                          ? 'bg-[#FF3B30] text-white'
+                          : 'text-[#C81E1E] dark:text-[#FF6961] hover:bg-[#FF3B30]/10'
+                      }`}
+                    >
+                      <RotateCcw
+                        className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                          confirmReset ? '-rotate-45' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{confirmReset ? 'Klik Lagi untuk Reset Kosong' : 'Reset Data Proyek'}</span>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             <button
@@ -561,13 +678,33 @@ export default function App() {
               aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
               aria-pressed={isDark}
               title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-[11px] sm:rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-800 dark:text-slate-100 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-[0.97] transition-all shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-[11px] sm:rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-800 dark:text-slate-100 hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] active:scale-[0.97] transition-all shrink-0 cursor-pointer overflow-hidden"
             >
-              {isDark ? (
-                <Sun className="w-4 h-4 text-[#FFD60A]" aria-hidden="true" />
-              ) : (
-                <Moon className="w-4 h-4 text-[#5856D6]" aria-hidden="true" />
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {isDark ? (
+                  <motion.span
+                    key="sun-icon"
+                    initial={{ opacity: 0, rotate: -35, scale: 0.75 }}
+                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                    exit={{ opacity: 0, rotate: 35, scale: 0.75 }}
+                    transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                    className="inline-flex"
+                  >
+                    <Sun className="w-4 h-4 text-[#FFD60A]" aria-hidden="true" />
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="moon-icon"
+                    initial={{ opacity: 0, rotate: 35, scale: 0.75 }}
+                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                    exit={{ opacity: 0, rotate: -35, scale: 0.75 }}
+                    transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+                    className="inline-flex"
+                  >
+                    <Moon className="w-4 h-4 text-[#5856D6]" aria-hidden="true" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </button>
             </div>
           </div>
@@ -579,11 +716,11 @@ export default function App() {
             title="Kelola daftar proyek atau bandingkan proyek"
             className="sm:hidden w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[38px] rounded-[11px] bg-[#F2F2F7] dark:bg-[#2C2C2E] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-left transition-colors cursor-pointer"
           >
-            <span className="inline-flex items-center gap-2 min-w-0">
+            <span className="flex items-center gap-2 min-w-0 flex-1">
               <FolderKanban className="w-3.5 h-3.5 text-[#5856D6] dark:text-[#A78BFA] shrink-0" aria-hidden="true" />
-              <span className="truncate text-xs font-semibold text-[#1C1C1E] dark:text-white">
+              <AutoScrollText className="text-xs font-semibold text-[#1C1C1E] dark:text-white">
                 {state.general.projectName.trim() || 'Proyek Tanpa Nama'}
-              </span>
+              </AutoScrollText>
             </span>
             <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
               <span>{workspace.projects.length} proyek</span>
@@ -594,19 +731,30 @@ export default function App() {
       </header>
 
       {/* Persistent Compact Real-Time Feasibility Strip (hidden on Dashboard) */}
-      {activeStep !== 0 && (
-        <SummaryBar
-          result={result}
-          discountRate={state.general.discountRate}
-          projectName={state.general.projectName}
-          displayCurrency={state.general.displayCurrency}
-          usdToIdrRate={state.general.usdToIdrRate}
-          exchangeRates={state.general.exchangeRates}
-        />
-      )}
+      <AnimatePresence initial={false}>
+        {activeStep !== 0 && (
+          <motion.div
+            key="summary-bar-strip"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+            className="sticky top-0 z-30 print:hidden"
+          >
+            <SummaryBar
+              result={result}
+              discountRate={state.general.discountRate}
+              projectName={state.general.projectName}
+              displayCurrency={state.general.displayCurrency}
+              usdToIdrRate={state.general.usdToIdrRate}
+              exchangeRates={state.general.exchangeRates}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content */}
-      <main className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5 print:hidden">
+      <main className="flex-1 w-full max-w-full min-w-0 px-3 sm:px-5 lg:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5 print:hidden">
         {/* Clean Step Navigation Bar */}
         <nav
           aria-label="Langkah Analisis Kelayakan"
@@ -627,48 +775,61 @@ export default function App() {
               return (
                 <li key={step.id} className="flex-1">
                   <button
+                    ref={(el) => {
+                      navStepRefs.current[step.id] = el;
+                    }}
                     type="button"
                     aria-current={isActive ? 'step' : undefined}
                     onClick={() => setActiveStep(step.id)}
-                    className={`w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[42px] rounded-[12px] text-xs sm:text-sm font-semibold transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`relative w-full flex items-center justify-center gap-2 px-3 py-2 min-h-[42px] rounded-[12px] text-xs sm:text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
-                        ? 'bg-white dark:bg-[#2C2C2E] text-[#1C1C1E] dark:text-white shadow-[0_2px_8px_rgba(0,0,0,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
+                        ? 'text-[#1C1C1E] dark:text-white'
                         : 'text-slate-600 dark:text-slate-400 hover:text-[#1C1C1E] dark:hover:text-white'
                     }`}
                   >
-                    {step.id === 0 ? (
-                      <LayoutDashboard
-                        className={`w-4 h-4 shrink-0 ${
-                          isActive
-                            ? 'text-[#007AFF] dark:text-[#64D2FF]'
-                            : 'text-slate-500 dark:text-slate-400'
-                        }`}
+                    {isActive && (
+                      <motion.span
+                        layoutId="active-step-pill"
+                        transition={IOS_SPRING}
                         aria-hidden="true"
-                      />
-                    ) : (
-                      <span
-                        className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold tabular-nums transition-colors ${
-                          isActive
-                            ? `${step.dotColor} text-white`
-                            : isPassed && !hasStepError
-                            ? 'bg-[#34C759]/18 text-[#15803D] dark:bg-[#30D158]/22 dark:text-[#30D158]'
-                            : 'bg-black/[0.06] dark:bg-white/[0.1] text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {isPassed && !hasStepError ? (
-                          <Check className="w-3 h-3" aria-hidden="true" />
-                        ) : (
-                          step.id
-                        )}
-                      </span>
-                    )}
-                    <span className={isActive ? step.activeText : ''}>{step.shortLabel}</span>
-                    {hasStepError && (
-                      <AlertTriangle
-                        className="w-3.5 h-3.5 shrink-0 text-[#FF3B30] dark:text-[#FF453A]"
-                        aria-label="Ada input perlu diperbaiki"
+                        className="absolute inset-0 rounded-[12px] bg-white dark:bg-[#2C2C2E] shadow-[0_2px_8px_rgba(0,0,0,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
                       />
                     )}
+                    <span className="relative z-10 inline-flex items-center justify-center gap-2">
+                      {step.id === 0 ? (
+                        <LayoutDashboard
+                          className={`w-4 h-4 shrink-0 ${
+                            isActive
+                              ? 'text-[#007AFF] dark:text-[#64D2FF]'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <span
+                          className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold tabular-nums transition-colors ${
+                            isActive
+                              ? `${step.dotColor} text-white`
+                              : isPassed && !hasStepError
+                              ? 'bg-[#34C759]/18 text-[#15803D] dark:bg-[#30D158]/22 dark:text-[#30D158]'
+                              : 'bg-black/[0.06] dark:bg-white/[0.1] text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {isPassed && !hasStepError ? (
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            step.id
+                          )}
+                        </span>
+                      )}
+                      <span className={isActive ? step.activeText : ''}>{step.shortLabel}</span>
+                      {hasStepError && (
+                        <AlertTriangle
+                          className="w-3.5 h-3.5 shrink-0 text-[#FF3B30] dark:text-[#FF453A]"
+                          aria-label="Ada input perlu diperbaiki"
+                        />
+                      )}
+                    </span>
                   </button>
                 </li>
               );
@@ -677,68 +838,104 @@ export default function App() {
         </nav>
 
         {/* Shared Project Confirmation Banner */}
-        {sharedBanner && (
-          <div
-            role="status"
-            className="rounded-[18px] border border-[#34C759]/30 bg-[#EFFAF3] dark:bg-[#11281B] px-4 py-3 text-xs sm:text-sm text-[#15803D] dark:text-[#30D158] flex items-center justify-between gap-3 shadow-xs"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{sharedBanner}</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveStep(0);
-                  setSharedBanner(null);
-                }}
-                className="px-3 py-1.5 rounded-[10px] bg-[#34C759] text-white text-xs font-semibold hover:bg-[#28A745] transition-colors cursor-pointer"
-              >
-                Lihat Dashboard
-              </button>
-              <button
-                type="button"
-                onClick={() => setSharedBanner(null)}
-                aria-label="Tutup notifikasi"
-                className="p-1.5 rounded-[10px] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        )}
+        <AnimatePresence>
+          {sharedBanner && (
+            <motion.div
+              key="shared-banner"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+              role="status"
+              className="rounded-[18px] border border-[#34C759]/30 bg-[#EFFAF3] dark:bg-[#11281B] px-4 py-3 text-xs sm:text-sm text-[#15803D] dark:text-[#30D158] flex items-center justify-between gap-3 shadow-xs"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{sharedBanner}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveStep(0);
+                    setSharedBanner(null);
+                  }}
+                  className="px-3 py-1.5 rounded-[10px] bg-[#34C759] text-white text-xs font-semibold hover:bg-[#28A745] transition-colors cursor-pointer"
+                >
+                  Lihat Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSharedBanner(null)}
+                  aria-label="Tutup notifikasi"
+                  className="p-1.5 rounded-[10px] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Global Validation Warning Banner if any errors exist */}
-        {validation.hasErrors && (
-          <div
-            role="alert"
-            className="rounded-[18px] border border-[#FF3B30]/30 bg-[#FFF5F5] dark:bg-[#291517] px-4 py-3 text-xs sm:text-sm text-[#C81E1E] dark:text-[#FF6961] flex items-center gap-2.5"
-          >
-            <AlertTriangle className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A] shrink-0" aria-hidden="true" />
-            <span>
-              Terdapat input yang tidak valid (angka negatif atau kolom wajib kosong). Periksa kolom bertanda merah untuk memastikan hasil akurat.
-            </span>
-          </div>
-        )}
+        <AnimatePresence>
+          {validation.hasErrors && (
+            <motion.div
+              key="validation-banner"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+              role="alert"
+              className="rounded-[18px] border border-[#FF3B30]/30 bg-[#FFF5F5] dark:bg-[#291517] px-4 py-3 text-xs sm:text-sm text-[#C81E1E] dark:text-[#FF6961] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-[#FF3B30] dark:text-[#FF453A] shrink-0" aria-hidden="true" />
+                <span>
+                  Terdapat input yang tidak valid (angka negatif atau kolom wajib kosong). Periksa kolom bertanda merah untuk memastikan hasil akurat.
+                </span>
+              </div>
+              {firstErrorStep !== null && firstErrorStep !== activeStep && (
+                <button
+                  type="button"
+                  onClick={() => setActiveStep(firstErrorStep)}
+                  className="inline-flex items-center justify-center gap-1 self-start sm:self-auto px-3 py-1.5 rounded-[10px] bg-[#FF3B30] hover:bg-[#DC2626] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <span>Periksa Langkah {firstErrorStep}</span>
+                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Active Step View */}
-        {activeStep === 0 && (
-          <ExecutiveDashboard
-            state={state}
-            result={result}
-            isDark={isDark}
-            onNavigateStep={(step) => setActiveStep(step)}
-            onOpenChartBuilder={handleOpenChartBuilder}
-            onOpenPitchView={() => setIsPitchViewOpen(true)}
-            onChangeDisplayCurrency={(displayCurrency) =>
-              setState((prev) => ({
-                ...prev,
-                general: { ...prev.general, displayCurrency },
-              }))
-            }
-          />
-        )}
+        {/* Active Step View with Smooth Directional Slide */}
+        <AnimatePresence mode="wait" custom={stepDirection} initial={false}>
+          <motion.div
+            key={activeStep}
+            custom={stepDirection}
+            initial={{ opacity: 0, x: stepDirection * 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: stepDirection * -14 }}
+            transition={{ duration: 0.18, ease: SMOOTH_EASE }}
+          >
+            {activeStep === 0 && (
+              <ExecutiveDashboard
+                state={state}
+                result={result}
+                isDark={isDark}
+                onNavigateStep={handleNavigateStep}
+                onOpenChartBuilder={handleOpenChartBuilder}
+                onOpenPitchView={() => setIsPitchViewOpen(true)}
+                onNotify={showToast}
+                onChangeDisplayCurrency={(displayCurrency) =>
+                  setState((prev) => ({
+                    ...prev,
+                    general: { ...prev.general, displayCurrency },
+                  }))
+                }
+              />
+            )}
 
         {activeStep === 1 && (
           <GeneralParamsStep
@@ -831,39 +1028,44 @@ export default function App() {
           />
         )}
 
-        {activeStep === 5 && (
-          <ResultsAnalysisStep
-            state={state}
-            result={result}
-            isDark={isDark}
-            onNavigateStep={(step) => setActiveStep(step)}
-            onChangeCustomCharts={(customCharts) =>
-              setState((prev) => ({ ...prev, customCharts }))
-            }
-            chartBuilderOpenSignal={chartBuilderSignal}
-            onOpenPitchView={() => setIsPitchViewOpen(true)}
-            onChangeDisplayCurrency={(displayCurrency) =>
-              setState((prev) => ({
-                ...prev,
-                general: { ...prev.general, displayCurrency },
-              }))
-            }
-          />
-        )}
+            {activeStep === 5 && (
+              <ResultsAnalysisStep
+                state={state}
+                result={result}
+                isDark={isDark}
+                onNavigateStep={handleNavigateStep}
+                onChangeCustomCharts={(customCharts) =>
+                  setState((prev) => ({ ...prev, customCharts }))
+                }
+                chartBuilderOpenSignal={chartBuilderSignal}
+                onOpenPitchView={() => setIsPitchViewOpen(true)}
+                onNotify={showToast}
+                onChangeDisplayCurrency={(displayCurrency) =>
+                  setState((prev) => ({
+                    ...prev,
+                    general: { ...prev.general, displayCurrency },
+                  }))
+                }
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
 
         {/* Step Navigation Footer */}
-        <div className="flex items-center justify-between gap-3 pt-2 pb-2">
+        <div className="w-full max-w-full min-w-0 grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-2 sm:gap-3 pt-2 pb-2">
           <button
             type="button"
             disabled={activeStep === 0}
             onClick={() => setActiveStep((prev) => Math.max(0, prev - 1))}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-[14px] border border-black/[0.06] dark:border-white/[0.1] bg-white dark:bg-[#1C1C1E] text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#2C2C2E] shadow-[0_1px_4px_rgba(0,0,0,0.04)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="w-full sm:w-auto min-w-0 max-w-full inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 sm:px-4 py-2.5 min-h-[44px] rounded-[14px] border border-black/[0.06] dark:border-white/[0.1] bg-white dark:bg-[#1C1C1E] text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#2C2C2E] shadow-[0_1px_4px_rgba(0,0,0,0.04)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
           >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Langkah Sebelumnya</span>
+            <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <AutoScrollText align="center" className="min-w-0">
+              Langkah Sebelumnya
+            </AutoScrollText>
           </button>
 
-          <span className="hidden sm:inline-block text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          <span className="hidden sm:inline-block shrink-0 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
             {activeStep === 0 ? 'Ringkasan Eksekutif' : `Langkah ${activeStep} dari 5`}
           </span>
 
@@ -871,18 +1073,22 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveStep((prev) => Math.min(5, prev + 1))}
-              className="inline-flex items-center gap-1.5 px-4.5 py-2.5 min-h-[44px] rounded-[14px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-sm font-semibold hover:bg-[#0062CC] dark:hover:bg-[#0070E0] shadow-[0_2px_10px_rgba(0,122,255,0.28)] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-full sm:w-auto min-w-0 max-w-full inline-flex items-center justify-center sm:justify-end gap-1.5 px-3 sm:px-4.5 py-2.5 min-h-[44px] rounded-[14px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-xs sm:text-sm font-semibold hover:bg-[#0062CC] dark:hover:bg-[#0070E0] shadow-[0_2px_10px_rgba(0,122,255,0.28)] active:scale-[0.98] transition-all cursor-pointer"
             >
-              <span>Lanjut: {STEPS[activeStep + 1]?.title}</span>
-              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              <AutoScrollText align="center" className="min-w-0">
+                {`Lanjut: ${STEPS[activeStep + 1]?.title}`}
+              </AutoScrollText>
+              <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setActiveStep(0)}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-[14px] border border-black/[0.06] dark:border-white/[0.1] bg-white dark:bg-[#1C1C1E] text-sm font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:bg-slate-50 dark:hover:bg-[#2C2C2E] shadow-[0_1px_4px_rgba(0,0,0,0.04)] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-full sm:w-auto min-w-0 max-w-full inline-flex items-center justify-center sm:justify-end gap-1.5 px-3 sm:px-4 py-2.5 min-h-[44px] rounded-[14px] border border-black/[0.06] dark:border-white/[0.1] bg-white dark:bg-[#1C1C1E] text-xs sm:text-sm font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:bg-slate-50 dark:hover:bg-[#2C2C2E] shadow-[0_1px_4px_rgba(0,0,0,0.04)] active:scale-[0.98] transition-all cursor-pointer"
             >
-              <span>Kembali ke Dashboard</span>
+              <AutoScrollText align="center" className="min-w-0">
+                Kembali ke Dashboard
+              </AutoScrollText>
             </button>
           )}
         </div>
@@ -917,6 +1123,7 @@ export default function App() {
         activeState={state}
         projects={workspace.projects}
         onClose={() => setIsShareSaveOpen(false)}
+        onNotify={showToast}
         onImportProjectsAsNew={(importedStates) => {
           const now = new Date().toISOString();
           const createdProjects: SavedProject[] = importedStates.map((item) => ({
@@ -961,6 +1168,9 @@ export default function App() {
         result={result}
         onClose={() => setIsPitchViewOpen(false)}
       />
-    </div>
+
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
+      </div>
+    </MotionConfig>
   );
 }

@@ -2,19 +2,27 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Outfit", "Plus Jakarta Sans", sans-serif;
-  --font-sans: "Plus Jakarta Sans", sans-serif;
+  --font-display: "Manrope", "DM Sans", sans-serif;
+  --font-sans: "DM Sans", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-optical-sizing: auto;
     font-size: 16px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
   }
 
   h1, h2 {
@@ -30,13 +38,13 @@
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .font-kpi {
   font-family: var(--font-display);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.015em;
 }
 
 .no-scrollbar {
@@ -117,10 +125,63 @@ input[type="range"].ios-slider::-moz-range-thumb {
   transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes auto-scroll-left {
+  0%,
+  18% {
+    transform: translate3d(0, 0, 0);
+  }
+  94%,
+  100% {
+    transform: translate3d(calc(-1 * var(--auto-scroll-distance, 0px)), 0, 0);
+  }
+}
+
+.auto-scroll-viewport {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.auto-scroll-viewport.is-scrolling {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0%,
+    #000 92%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0%,
+    #000 92%,
+    transparent 100%
+  );
+}
+
+.auto-scroll-track {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: auto-scroll-left var(--auto-scroll-duration, 8s) linear infinite;
+}
+
+.auto-scroll-viewport:hover .auto-scroll-track,
+.auto-scroll-viewport:focus-within .auto-scroll-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+
+  .auto-scroll-track {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .auto-scroll-duplicate {
+    display: none !important;
   }
 }
 
@@ -137,5 +198,14 @@ input[type="range"].ios-slider::-moz-range-thumb {
   body {
     background: #ffffff !important;
     color: #0f172a !important;
+  }
+
+  .auto-scroll-track {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .auto-scroll-duplicate {
+    display: none !important;
   }
 }
