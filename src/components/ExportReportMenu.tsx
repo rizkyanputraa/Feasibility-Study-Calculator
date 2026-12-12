@@ -5,6 +5,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Film,
   Loader2,
   Printer,
   Sparkles,
@@ -17,6 +18,7 @@ interface ExportReportMenuProps {
   onDownloadInfographicPdf: () => Promise<void> | void;
   onDownloadPdf: () => Promise<void> | void;
   onDownloadNarrativePdf?: () => Promise<void> | void;
+  onOpenVideoSummary?: () => void;
   onDownloadCsv?: () => void;
   onPrint?: () => void;
   variant?: 'hero' | 'surface';
@@ -27,6 +29,7 @@ export const ExportReportMenu: React.FC<ExportReportMenuProps> = ({
   onDownloadInfographicPdf,
   onDownloadPdf,
   onDownloadNarrativePdf,
+  onOpenVideoSummary,
   onDownloadCsv,
   onPrint,
   variant = 'hero',
@@ -209,6 +212,30 @@ export const ExportReportMenu: React.FC<ExportReportMenuProps> = ({
                 </span>
                 <span className="block text-xs text-slate-500 dark:text-slate-400">
                   Ringkasan naratif 7 bagian siap cetak
+                </span>
+              </span>
+            </button>
+          )}
+
+          {onOpenVideoSummary && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsOpen(false);
+                onOpenVideoSummary();
+              }}
+              className="w-full flex items-start gap-2.5 px-3 py-2.5 rounded-[12px] text-left hover:bg-[#F2F2F7] dark:hover:bg-[#2C2C2E] transition-colors cursor-pointer"
+            >
+              <span className="w-8 h-8 rounded-[10px] bg-[#00C7BE]/15 dark:bg-[#64D2FF]/20 text-[#0F766E] dark:text-[#64D2FF] flex items-center justify-center shrink-0 mt-0.5">
+                <Film className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs sm:text-sm font-semibold">
+                  Video Animasi Ringkas
+                </span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
+                  10–15 detik · 4 babak eksekutif
                 </span>
               </span>
             </button>

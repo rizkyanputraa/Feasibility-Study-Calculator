@@ -58,6 +58,7 @@ interface ExecutiveDashboardProps {
   onNavigateStep: (step: number, sectionId?: string) => void;
   onOpenChartBuilder: () => void;
   onOpenPitchView?: () => void;
+  onOpenVideoSummary?: () => void;
   onOpenAiAdvisor?: () => void;
   onChangeDisplayCurrency?: (currency: CurrencyCode) => void;
   onNotify?: (text: string, tone?: 'success' | 'info') => void;
@@ -82,6 +83,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
   onNavigateStep,
   onOpenChartBuilder,
   onOpenPitchView,
+  onOpenVideoSummary,
   onOpenAiAdvisor,
   onChangeDisplayCurrency,
   onNotify,
@@ -335,6 +337,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 onDownloadInfographicPdf={handleDownloadInfographicPdf}
                 onDownloadPdf={handleDownloadPdf}
                 onDownloadNarrativePdf={handleDownloadNarrativePdf}
+                onOpenVideoSummary={onOpenVideoSummary}
                 variant="hero"
               />
               <button

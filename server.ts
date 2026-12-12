@@ -168,6 +168,88 @@ function createAiClient(): GoogleGenAI | null {
   });
 }
 
+let cachedTtsAi: { apiKey: string; client: GoogleGenAI } | null = null;
+
+function getTtsAiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  if (cachedTtsAi && cachedTtsAi.apiKey === apiKey) {
+    return cachedTtsAi.client;
+  }
+  const client = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+  cachedTtsAi = { apiKey, client };
+  return client;
+}
+
+const ALLOWED_TTS_VOICES = new Set(['Kore', 'Charon', 'Puck', 'Fenrir', 'Zephyr']);
+
+async function generateVoiceoverClipWithRetry(
+  ttsAi: GoogleGenAI,
+  text: string,
+  voiceName: string,
+): Promise<string> {
+  const delays = [0, 650];
+  let lastError: unknown;
+
+  for (let i = 0; i < delays.length; i++) {
+    if (delays[i] > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delays[i]));
+    }
+    try {
+      const response = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text,
+                speechMetadata: {
+                  style:
+                    'Clear, poised, warm Indonesian executive financial presenter speaking at a natural crisp pace',
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        throw new Error('Model TTS tidak mengembalikan data audio.');
+      }
+      return base64Audio;
+    } catch (err) {
+      lastError = err;
+      if (i < delays.length - 1 && isTransientError(err)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError;
+}
+
 function isTransientError(err: unknown): boolean {
   const status = (err as { status?: number })?.status;
   if (status === 503 || status === 502 || status === 504) return true;
@@ -185,7 +267,7 @@ function isTransientError(err: unknown): boolean {
 
 function classifyGeminiError(
   err: unknown,
-  context: 'document' | 'memo' | 'chat' = 'document',
+  context: 'document' | 'memo' | 'chat' | 'voiceover' = 'document',
 ): { status: number; message: string } {
   const status = (err as { status?: number })?.status;
   const rawMessage = err instanceof Error ? err.message : String(err);
@@ -195,6 +277,8 @@ function classifyGeminiError(
       ? 'Buat Narasi AI'
       : context === 'chat'
       ? 'Kirim Pertanyaan'
+      : context === 'voiceover'
+      ? 'Buat Suara Narator'
       : 'Analisis & Ekstrak Data';
 
   if (upper.includes('API_KEY_INVALID') || upper.includes('PERMISSION_DENIED') || status === 403 || upper.includes('403')) {
@@ -235,6 +319,8 @@ function classifyGeminiError(
         ? 'Gagal menyusun memo eksekutif dengan AI. Silakan coba kembali dalam beberapa saat.'
         : context === 'chat'
         ? 'Gagal memproses pertanyaan dengan AI. Silakan coba beberapa saat lagi.'
+        : context === 'voiceover'
+        ? 'Gagal membuat suara narator AI. Silakan coba beberapa saat lagi.'
         : 'Gagal memproses dokumen dengan AI. Pastikan isi dokumen terbaca jelas dan coba kembali.',
   };
 }
@@ -697,6 +783,72 @@ async function startServer(): Promise<void> {
       if (res.headersSent && !res.writableEnded) {
         res.end();
       }
+    }
+  });
+
+  app.post('/api/fs-voiceover', async (req, res) => {
+    const body = (req.body ?? {}) as {
+      voiceName?: unknown;
+      segments?: unknown;
+    };
+    const rawVoice =
+      typeof body.voiceName === 'string' ? body.voiceName.trim() : 'Kore';
+    const voiceName = ALLOWED_TTS_VOICES.has(rawVoice) ? rawVoice : 'Kore';
+
+    const rawSegments = Array.isArray(body.segments) ? body.segments : [];
+    const segments = rawSegments
+      .slice(0, 6)
+      .map((item, idx) => {
+        const obj = (item ?? {}) as { id?: unknown; text?: unknown };
+        return {
+          id:
+            typeof obj.id === 'string' && obj.id.trim()
+              ? obj.id.trim().slice(0, 40)
+              : `scene-${idx}`,
+          text:
+            typeof obj.text === 'string'
+              ? obj.text.trim().slice(0, 700)
+              : '',
+        };
+      })
+      .filter((seg) => seg.text.length > 0);
+
+    if (segments.length === 0) {
+      res.status(400).json({
+        error: 'Naskah narasi kosong. Isi minimal satu segmen penjelasan.',
+      });
+      return;
+    }
+
+    const ttsAi = getTtsAiClient();
+    if (!ttsAi) {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY belum dikonfigurasi di server. Tambahkan secret GEMINI_API_KEY di Settings > Secrets untuk mengaktifkan suara narator AI.',
+      });
+      return;
+    }
+
+    try {
+      const clips = await Promise.all(
+        segments.map(async (seg) => {
+          const audioBase64 = await generateVoiceoverClipWithRetry(
+            ttsAi,
+            seg.text,
+            voiceName,
+          );
+          return {
+            id: seg.id,
+            audioBase64,
+            mimeType: 'audio/wav' as const,
+          };
+        }),
+      );
+
+      res.json({ voiceName, clips });
+    } catch (err) {
+      const classified = classifyGeminiError(err, 'voiceover');
+      res.status(classified.status).json({ error: classified.message });
     }
   });
 

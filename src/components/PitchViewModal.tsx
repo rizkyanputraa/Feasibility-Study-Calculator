@@ -19,6 +19,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  Film,
   Presentation,
   ShieldAlert,
   Sparkles,
@@ -59,6 +60,7 @@ interface PitchViewModalProps {
   state: ProjectState;
   result: FeasibilityResult;
   onClose: () => void;
+  onOpenVideoSummary?: () => void;
 }
 
 const SLIDE_TITLES = [
@@ -81,6 +83,7 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
   state,
   result,
   onClose,
+  onOpenVideoSummary,
 }) => {
   const [[slideIdx, slideDirection], setSlideState] = useState<[number, number]>([0, 1]);
   const setSlideIdx = (next: number | ((prev: number) => number)) => {
@@ -279,6 +282,20 @@ export const PitchViewModal: React.FC<PitchViewModalProps> = ({
             <FileText className="w-3.5 h-3.5 text-[#C81E1E]" aria-hidden="true" />
             <span>Laporan PDF</span>
           </button>
+
+          {onOpenVideoSummary && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenVideoSummary();
+              }}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-[12px] bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 text-xs font-semibold text-[#007AFF] dark:text-[#64D2FF] hover:bg-[#007AFF]/20 dark:hover:bg-[#0A84FF]/30 transition-colors cursor-pointer"
+            >
+              <Film className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Video Ringkas</span>
+            </button>
+          )}
 
           <button
             type="button"

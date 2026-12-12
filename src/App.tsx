@@ -20,6 +20,7 @@ import {
   MoreHorizontal,
   Presentation,
   MessageSquareText,
+  Film,
 } from 'lucide-react';
 import type { ForeignCurrencyCode, ProjectState, SavedProject } from './types/feasibility';
 import {
@@ -63,6 +64,7 @@ import { AiAdvisorDrawer } from './components/AiAdvisorDrawer';
 import { ShareSaveModal } from './components/ShareSaveModal';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { PitchViewModal } from './components/PitchViewModal';
+import { FsVideoModal } from './components/FsVideoModal';
 import { AutoScrollText } from './components/AutoScrollText';
 import {
   IOS_SPRING,
@@ -118,6 +120,7 @@ export default function App() {
   const [isAiAdvisorOpen, setIsAiAdvisorOpen] = useState<boolean>(false);
   const [isShareSaveOpen, setIsShareSaveOpen] = useState<boolean>(false);
   const [isPitchViewOpen, setIsPitchViewOpen] = useState<boolean>(false);
+  const [isVideoModalOpen, setIsVideoModalOpen] = useState<boolean>(false);
   const [sharedBanner, setSharedBanner] = useState<string | null>(null);
   const [chartBuilderSignal, setChartBuilderSignal] = useState<number>(0);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
@@ -634,6 +637,19 @@ export default function App() {
                     <button
                       type="button"
                       role="menuitem"
+                      onClick={() => {
+                        setIsMoreMenuOpen(false);
+                        setIsVideoModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+                    >
+                      <Film className="w-4 h-4 text-[#5856D6] dark:text-[#A78BFA] shrink-0" aria-hidden="true" />
+                      <span>Video Animasi Ringkas FS</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
                       onClick={handleOpenChartBuilder}
                       className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[40px] rounded-[12px] text-left text-xs sm:text-sm font-medium text-[#1C1C1E] dark:text-white hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
                     >
@@ -941,6 +957,7 @@ export default function App() {
                 onNavigateStep={handleNavigateStep}
                 onOpenChartBuilder={handleOpenChartBuilder}
                 onOpenPitchView={() => setIsPitchViewOpen(true)}
+                onOpenVideoSummary={() => setIsVideoModalOpen(true)}
                 onOpenAiAdvisor={() => setIsAiAdvisorOpen(true)}
                 onNotify={showToast}
                 onChangeDisplayCurrency={(displayCurrency) =>
@@ -1054,6 +1071,7 @@ export default function App() {
                 }
                 chartBuilderOpenSignal={chartBuilderSignal}
                 onOpenPitchView={() => setIsPitchViewOpen(true)}
+                onOpenVideoSummary={() => setIsVideoModalOpen(true)}
                 onOpenAiAdvisor={() => setIsAiAdvisorOpen(true)}
                 onNotify={showToast}
                 onChangeDisplayCurrency={(displayCurrency) =>
@@ -1183,6 +1201,17 @@ export default function App() {
         state={state}
         result={result}
         onClose={() => setIsPitchViewOpen(false)}
+        onOpenVideoSummary={() => setIsVideoModalOpen(true)}
+      />
+
+      {/* Short Executive Animated Video Generator */}
+      <FsVideoModal
+        isOpen={isVideoModalOpen}
+        isDark={isDark}
+        state={state}
+        result={result}
+        onClose={() => setIsVideoModalOpen(false)}
+        onNotify={showToast}
       />
 
       {/* AI Financial Analyst Drawer */}

@@ -73,6 +73,7 @@ interface ResultsAnalysisStepProps {
   onChangeCustomCharts: (charts: CustomChartConfig[]) => void;
   chartBuilderOpenSignal?: number;
   onOpenPitchView?: () => void;
+  onOpenVideoSummary?: () => void;
   onOpenAiAdvisor?: () => void;
   onChangeDisplayCurrency?: (currency: CurrencyCode) => void;
   onNotify?: (text: string, tone?: 'success' | 'info') => void;
@@ -86,6 +87,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
   onChangeCustomCharts,
   chartBuilderOpenSignal = 0,
   onOpenPitchView,
+  onOpenVideoSummary,
   onOpenAiAdvisor,
   onChangeDisplayCurrency,
   onNotify,
@@ -414,6 +416,7 @@ export const ResultsAnalysisStep: React.FC<ResultsAnalysisStepProps> = ({
                     onDownloadInfographicPdf={handleDownloadInfographicPdf}
                     onDownloadPdf={handleDownloadPdf}
                     onDownloadNarrativePdf={handleDownloadNarrativePdf}
+                    onOpenVideoSummary={onOpenVideoSummary}
                     onDownloadCsv={() => {
                       exportToCsv(state, result);
                       onNotify?.('File CSV arus kas berhasil diunduh.', 'success');
