@@ -1668,7 +1668,7 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   doc.addPage();
   let bepY = addSectionHeader(
     doc,
-    'Analisis Titik Impas (BEP), Margin of Safety & Switching Value (NPV, IRR & PI)',
+    'Analisis Titik Impas (BEP), Margin of Safety & Switching Value (NPV)',
     marginX,
     contentWidth,
     14,
@@ -1736,56 +1736,62 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     bepY += 2;
   }
 
-  // Switching Values Table (NPV, IRR & Profitability Index)
+  // Switching Values Table (NPV = 0)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text('1. Batas Aman Kelayakan (Switching Value: NPV, IRR & Profitability Index)', marginX, bepY);
+  doc.text('1. Batas Aman Kelayakan (Switching Value: NPV = 0)', marginX, bepY);
 
-  const waccLabel = formatPercent(state.general.discountRate, 1);
   autoTable(doc, {
     startY: bepY + 2,
     margin: { left: marginX, right: marginX },
     head: [[
       'Variabel Pengujian',
       'Basis',
-      'Sisi NPV (= 0)',
-      `Sisi IRR (= ${waccLabel})`,
-      'Sisi PI (= 1,00x)',
-      'Batas Terketat & Interpretasi',
+      'Batas Aman (NPV = 0)',
+      'Status Ketahanan',
+      'Interpretasi Toleransi',
     ]],
-    body: bepReport.switchingValues.map((sw) => [
-      sanitizePdfAscii(sw.label),
-      sanitizePdfAscii(sw.baselineDisplay),
-      sanitizePdfAscii(formatSwitchingBadge({ key: sw.key, ...sw.criteria.npv })),
-      sanitizePdfAscii(formatSwitchingBadge({ key: sw.key, ...sw.criteria.irr })),
-      sanitizePdfAscii(formatSwitchingBadge({ key: sw.key, ...sw.criteria.pi })),
-      sanitizePdfAscii(sw.interpretation),
-    ]),
+    body: bepReport.switchingValues.map((sw) => {
+      const npvCrit = sw.criteria.npv;
+      const statusText =
+        npvCrit.status === 'not_applicable'
+          ? 'TIDAK BERLAKU'
+          : npvCrit.status === 'always_feasible'
+            ? 'SANGAT AMAN'
+            : npvCrit.isSafeBuffer
+              ? 'AMAN'
+              : 'RENTAN';
+      return [
+        sanitizePdfAscii(sw.label),
+        sanitizePdfAscii(sw.baselineDisplay),
+        sanitizePdfAscii(formatSwitchingBadge({ key: sw.key, ...npvCrit })),
+        statusText,
+        sanitizePdfAscii(npvCrit.interpretation),
+      ];
+    }),
     theme: 'striped',
     headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 7.5, cellPadding: 2 },
     bodyStyles: { fontSize: 7.5, textColor: [15, 23, 42], cellPadding: 2 },
     columnStyles: {
-      0: { cellWidth: 44, fontStyle: 'bold' },
-      1: { cellWidth: 24, halign: 'right' },
-      2: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
-      3: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
-      4: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
-      5: { cellWidth: contentWidth - 154 },
+      0: { cellWidth: 52, fontStyle: 'bold' },
+      1: { cellWidth: 28, halign: 'right' },
+      2: { cellWidth: 34, halign: 'right', fontStyle: 'bold' },
+      3: { cellWidth: 32, halign: 'center', fontStyle: 'bold' },
+      4: { cellWidth: contentWidth - 146 },
     },
     didParseCell: (data) => {
-      if (data.section === 'head' && data.column.index >= 1 && data.column.index <= 4) {
-        data.cell.styles.halign = 'right';
+      if (data.section === 'head') {
+        if (data.column.index === 1 || data.column.index === 2) {
+          data.cell.styles.halign = 'right';
+        } else if (data.column.index === 3) {
+          data.cell.styles.halign = 'center';
+        }
       }
-      if (data.section === 'body' && data.column.index >= 2 && data.column.index <= 4) {
+      if (data.section === 'body' && (data.column.index === 2 || data.column.index === 3)) {
         const sw = bepReport.switchingValues[data.row.index];
         if (!sw) return;
-        const crit =
-          data.column.index === 2
-            ? sw.criteria.npv
-            : data.column.index === 3
-              ? sw.criteria.irr
-              : sw.criteria.pi;
+        const crit = sw.criteria.npv;
         if (crit.status !== 'not_applicable') {
           data.cell.styles.textColor = crit.isSafeBuffer ? [21, 128, 61] : [185, 28, 28];
         } else {
@@ -2079,12 +2085,12 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
   }
 
   // ==========================================
-  // HALAMAN TERAKHIR: METODOLOGI, ASUMSI KURS & LEMBAR PENGESAHAN KOMITE
+  // HALAMAN TERAKHIR: METODOLOGI & ASUMSI KURS
   // ==========================================
   doc.addPage();
   let methY = addSectionHeader(
     doc,
-    'Metodologi Perhitungan, Asumsi Kurs Valas & Lembar Pengesahan',
+    'Metodologi Perhitungan & Asumsi Kurs Valas',
     marginX,
     contentWidth,
     14,
@@ -2152,13 +2158,7 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     },
   });
 
-  methY = getLastAutoTableFinalY(doc, methY + 60) + 10;
-
-  // Approval / Committee Sign-off Block
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Lembar Pengesahan & Persetujuan Komite Investasi', marginX, methY);
+  methY = getLastAutoTableFinalY(doc, methY + 60) + 8;
 
   const reportDateStr = new Date().toLocaleDateString('id-ID', {
     day: '2-digit',
@@ -2166,51 +2166,9 @@ export function buildPdfDocument(state: ProjectState, result: FeasibilityResult)
     year: 'numeric',
   });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.8);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Tanggal Penyusunan Laporan: ${reportDateStr}`, pageWidth - marginX, methY, {
-    align: 'right',
-  });
-
-  const signY = methY + 4;
-  const signGap = 6;
-  const signW = (contentWidth - signGap * 2) / 3;
-  const signH = 44;
-  const signCards = [
-    { role: 'Disiapkan Oleh', title: 'Analis Keuangan / Tim Penyusun FS' },
-    { role: 'Diperiksa Oleh', title: 'Manajer Proyek / Kepala Unit Keuangan' },
-    { role: 'Disetujui Oleh', title: 'Komite Investasi / Direksi' },
-  ];
-
-  signCards.forEach((sc, idx) => {
-    const sx = marginX + idx * (signW + signGap);
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(sx, signY, signW, signH, 2.5, 2.5, 'FD');
-
-    doc.setFillColor(248, 250, 252);
-    doc.roundedRect(sx + 0.3, signY + 0.3, signW - 0.6, 10, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(15, 23, 42);
-    doc.text(sc.role, sx + signW / 2, signY + 5.2, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.6);
-    doc.setTextColor(100, 116, 139);
-    doc.text(sc.title, sx + signW / 2, signY + 8.8, { align: 'center' });
-
-    // Signature line
-    doc.setDrawColor(148, 163, 184);
-    doc.setLineWidth(0.3);
-    doc.line(sx + 10, signY + 32, sx + signW - 10, signY + 32);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
-    doc.setTextColor(71, 85, 105);
-    doc.text('Nama & Jabatan:', sx + 10, signY + 36.5);
-    doc.text('Tanggal:', sx + 10, signY + 40.5);
-  });
+  doc.text(`Tanggal Penyusunan Laporan: ${reportDateStr}`, marginX, methY);
 
   // Page footer numbering
   const totalPages = doc.getNumberOfPages();

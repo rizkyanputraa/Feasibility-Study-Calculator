@@ -1042,23 +1042,11 @@ function formatSwitchingHeadline(
   return '-';
 }
 
-function formatSwitchingCriteriaTriplet(sw: SwitchingValueItem | undefined): string {
-  if (!sw) return '-';
-  const fmtCrit = (crit: SwitchingValueItem['criteria']['npv']) =>
-    formatSwitchingHeadline({
-      key: sw.key,
-      status: crit.status,
-      deltaPct: crit.deltaPct,
-      thresholdValuePct: crit.thresholdValuePct,
-    });
-  return `NPV:${fmtCrit(sw.criteria.npv)} | IRR:${fmtCrit(sw.criteria.irr)} | PI:${fmtCrit(sw.criteria.pi)}`;
-}
-
 function isSwitchingSafe(sw: SwitchingValueItem | undefined): boolean {
-  if (!sw || sw.status === 'not_applicable') return false;
-  if (sw.status === 'always_feasible') return true;
-  if (sw.status !== 'found' || sw.deltaPct === null) return false;
-  return sw.key === 'revenue' ? sw.deltaPct < 0 : sw.deltaPct > 0;
+  const npvCrit = sw?.criteria.npv;
+  if (!npvCrit || npvCrit.status === 'not_applicable') return false;
+  if (npvCrit.status === 'always_feasible') return true;
+  return npvCrit.isSafeBuffer;
 }
 
 function drawSafetyThresholdCard(
@@ -1080,12 +1068,12 @@ function drawSafetyThresholdCard(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...COLORS.ink);
-  doc.text('Batas Aman Proyek (Switching Value: NPV, IRR & PI + MoS)', x + 4.5, y + 5.3);
+  doc.text('Batas Aman Proyek (Switching Value NPV & MoS)', x + 4.5, y + 5.3);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(5.5);
   doc.setTextColor(...COLORS.inkMuted);
-  doc.text('Toleransi deviasi s.d. NPV=0, IRR=WACC, & PI=1,00x', x + w - 4.5, y + 5.3, {
+  doc.text('Toleransi deviasi hingga ambang batas NPV = 0', x + w - 4.5, y + 5.3, {
     align: 'right',
   });
 
@@ -1094,54 +1082,60 @@ function drawSafetyThresholdCard(
   const swOpex = bepReport.switchingValues.find((s) => s.key === 'opex');
   const swCapex = bepReport.switchingValues.find((s) => s.key === 'capex');
 
+  const npvRev = swRev ? { key: swRev.key, ...swRev.criteria.npv } : undefined;
+  const npvWacc = swWacc ? { key: swWacc.key, ...swWacc.criteria.npv } : undefined;
+  const npvOpex = swOpex ? { key: swOpex.key, ...swOpex.criteria.npv } : undefined;
+  const npvCapex = swCapex ? { key: swCapex.key, ...swCapex.criteria.npv } : undefined;
+
   const revSafe = isSwitchingSafe(swRev);
   const waccSafe = isSwitchingSafe(swWacc);
-  const useCapexMain = swOpex?.status === 'not_applicable' && swCapex && swCapex.status !== 'not_applicable';
+  const useCapexMain = npvOpex?.status === 'not_applicable' && swCapex && npvCapex?.status !== 'not_applicable';
   const costMain = useCapexMain ? swCapex : swOpex;
+  const costNpv = useCapexMain ? npvCapex : npvOpex;
   const costSafe = isSwitchingSafe(costMain);
 
   const mosKas = bepReport.avgMarginOfSafetyEbitdaPct;
   const mosKasSafe = mosKas !== null && mosKas >= 0;
 
   const waccSub =
-    swWacc?.status === 'found' && swWacc.deltaPct !== null
-      ? swWacc.deltaPct >= 0
-        ? `Ruang aman +${swWacc.deltaPct.toFixed(1).replace('.', ',')}% vs ${formatPdfPercent(g.discountRate, 1)}`
-        : `Perlu WACC <= ${formatPdfPercent(swWacc.thresholdValuePct, 1)}`
+    npvWacc?.status === 'found' && npvWacc.deltaPct !== null
+      ? npvWacc.deltaPct >= 0
+        ? `Ruang aman +${npvWacc.deltaPct.toFixed(1).replace('.', ',')}% vs ${formatPdfPercent(g.discountRate, 1)}`
+        : `Perlu WACC <= ${formatPdfPercent(npvWacc.thresholdValuePct, 1)}`
       : `Basis WACC saat ini ${formatPdfPercent(g.discountRate, 1)}`;
 
   const costSub = useCapexMain
     ? 'Tidak ada OpEx tetap'
-    : swCapex && swCapex.status !== 'not_applicable'
-      ? `Batas CapEx: ${formatSwitchingHeadline(swCapex)}`
-      : 'Batas terketat NPV, IRR & PI';
+    : swCapex && npvCapex?.status !== 'not_applicable'
+      ? `Batas CapEx: ${formatSwitchingHeadline(npvCapex)}`
+      : 'Ambang batas NPV = 0';
 
   const boxes = [
     {
       label: 'Toleransi Pendapatan',
-      val: formatSwitchingHeadline(swRev),
-      mid: formatSwitchingCriteriaTriplet(swRev),
+      val: formatSwitchingHeadline(npvRev),
+      mid: 'Kriteria batas: NPV = 0',
       sub:
-        swRev?.status === 'found' && swRev.deltaPct !== null && swRev.deltaPct < 0
-          ? `Aman turun s.d. ${Math.abs(swRev.deltaPct).toFixed(1).replace('.', ',')}%`
-          : swRev?.status === 'always_feasible'
+        npvRev?.status === 'found' && npvRev.deltaPct !== null && npvRev.deltaPct < 0
+          ? `Aman turun s.d. ${Math.abs(npvRev.deltaPct).toFixed(1).replace('.', ',')}%`
+          : npvRev?.status === 'always_feasible'
             ? 'Tetap layak walau omzet -100%'
-            : 'Batas terketat NPV, IRR & PI',
+            : 'Perlu kenaikan pendapatan',
       accent: revSafe ? COLORS.emeraldDark : COLORS.roseDark,
       bg: revSafe ? COLORS.emeraldLight : COLORS.roseLight,
     },
     {
       label: 'Batas Maksimal WACC',
-      val: formatSwitchingHeadline(swWacc),
-      mid: formatSwitchingCriteriaTriplet(swWacc),
+      val: formatSwitchingHeadline(npvWacc),
+      mid: `Basis WACC: ${formatPdfPercent(g.discountRate, 1)}`,
       sub: waccSub,
       accent: waccSafe ? COLORS.blue : COLORS.roseDark,
       bg: waccSafe ? COLORS.blueLight : COLORS.roseLight,
     },
     {
       label: useCapexMain ? 'Batas Kenaikan CapEx' : 'Batas Kenaikan Biaya Ops',
-      val: formatSwitchingHeadline(costMain),
-      mid: formatSwitchingCriteriaTriplet(costMain),
+      val: formatSwitchingHeadline(costNpv),
+      mid: 'Kriteria batas: NPV = 0',
       sub: costSub,
       accent: costSafe ? COLORS.amber : COLORS.roseDark,
       bg: costSafe ? COLORS.amberLight : COLORS.roseLight,

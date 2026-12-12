@@ -14,7 +14,6 @@ import type { CurrencyCode, FeasibilityResult, ProjectState } from '../types/fea
 import { normalizeCurrencyCode } from '../utils/currencies';
 import {
   computeBreakEvenAndSwitching,
-  type SwitchingCriterionKey,
   type SwitchingCriterionThreshold,
   type SwitchingValueItem,
 } from '../utils/advancedAnalysis';
@@ -30,7 +29,6 @@ interface BreakEvenSwitchingSectionProps {
 }
 
 type BepViewMode = 'overview' | 'table';
-type SwitchingFocusMode = 'combined' | SwitchingCriterionKey;
 
 function formatSwitchingValueBadge(
   key: SwitchingValueItem['key'],
@@ -59,33 +57,22 @@ export const BreakEvenSwitchingSection: React.FC<BreakEvenSwitchingSectionProps>
   isDark,
 }) => {
   const [viewMode, setViewMode] = useState<BepViewMode>('overview');
-  const [focusMode, setFocusMode] = useState<SwitchingFocusMode>('combined');
   const [showCustomTargets, setShowCustomTargets] = useState<boolean>(false);
-  const [irrSpreadBuffer, setIrrSpreadBuffer] = useState<number>(0);
-  const [targetPiInput, setTargetPiInput] = useState<number>(1.0);
   const [targetNpvInput, setTargetNpvInput] = useState<number>(0);
 
   const displayCurrency: CurrencyCode = normalizeCurrencyCode(state.general.displayCurrency);
   const fmtMoney = (amountInIdr: number, options?: { compact?: boolean }) =>
     formatDisplayCurrency(amountInIdr, displayCurrency, state.general, options);
 
-  const effectiveTargetIrrPct = Math.max(0, state.general.discountRate + irrSpreadBuffer);
-  const effectiveTargetPi = Math.max(0.5, Number.isFinite(targetPiInput) ? targetPiInput : 1.0);
   const effectiveTargetNpv = Number.isFinite(targetNpvInput) ? targetNpvInput : 0;
-
-  const isDefaultTargets =
-    Math.abs(irrSpreadBuffer) < 1e-6 &&
-    Math.abs(effectiveTargetPi - 1.0) < 1e-6 &&
-    Math.abs(effectiveTargetNpv) < 1;
+  const isDefaultTargets = Math.abs(effectiveTargetNpv) < 1;
 
   const report = useMemo(
     () =>
       computeBreakEvenAndSwitching(state, result, {
         targetNpv: effectiveTargetNpv,
-        targetIrrPct: effectiveTargetIrrPct,
-        targetPi: effectiveTargetPi,
       }),
-    [state, result, effectiveTargetNpv, effectiveTargetIrrPct, effectiveTargetPi],
+    [state, result, effectiveTargetNpv],
   );
 
   const chartData = useMemo(
@@ -126,12 +113,12 @@ export const BreakEvenSwitchingSection: React.FC<BreakEvenSwitchingSectionProps>
             <h3 className="text-base font-semibold text-[#1C1C1E] dark:text-white flex items-center">
               Analisa Titik Impas (BEP) &amp; Switching Value
               <InfoTooltip
-                term="Break-Even & Switching Value (NPV, IRR & PI)"
-                description="BEP mengukur pendapatan minimal agar operasi tidak merugi (EBITDA=0 dan EBIT=0). Switching Value kini mengukur batas toleransi perubahan Pendapatan, OpEx, CapEx, dan WACC dari tiga sisi sekaligus: NPV, IRR, dan Profitability Index (PI)."
+                term="Break-Even & Switching Value (NPV)"
+                description="BEP mengukur pendapatan minimal agar operasi tidak merugi (EBITDA=0 dan EBIT=0). Switching Value mengukur batas toleransi perubahan Pendapatan, OpEx, CapEx, dan WACC hingga mencapai ambang batas NPV."
               />
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Mengukur Margin of Safety pendapatan tahunan dan batas aman kelayakan dari sisi NPV, IRR, dan Profitability Index.
+              Mengukur Margin of Safety pendapatan tahunan dan batas aman kelayakan berdasarkan kriteria NPV.
             </p>
           </div>
         </div>
@@ -358,89 +345,34 @@ export const BreakEvenSwitchingSection: React.FC<BreakEvenSwitchingSectionProps>
             </div>
           </div>
 
-          {/* Right: Multi-Criterion Switching Values (NPV, IRR, PI) */}
+          {/* Right: NPV Switching Values */}
           <div className="lg:col-span-7 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
               <div>
                 <h4 className="text-sm font-semibold text-[#1C1C1E] dark:text-white flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-[#059669] dark:text-[#30D158]" aria-hidden="true" />
-                  <span>Batas Aman Kelayakan (Switching Value: NPV, IRR &amp; PI)</span>
+                  <span>Batas Aman Kelayakan (Switching Value: NPV)</span>
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Ambang batas tiap variabel sebelum kriteria NPV, IRR, atau Profitability Index tidak lagi terpenuhi.
+                  Ambang batas tiap variabel sebelum kriteria kelayakan NPV tidak lagi terpenuhi.
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowCustomTargets((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[9px] text-xs font-medium bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-[#3A3A3C] transition-colors shrink-0 self-start cursor-pointer"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Atur Target Hurdle</span>
-              </button>
-            </div>
-
-            {/* Focus Mode Tabs + Quick Target Presets */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                className="flex items-center gap-1 p-1 rounded-[10px] bg-[#F2F2F7] dark:bg-[#2C2C2E]"
-                role="tablist"
-                aria-label="Fokus kriteria batas aman"
-              >
-                {(
-                  [
-                    { id: 'combined', label: 'Gabungan' },
-                    { id: 'npv', label: 'Sisi NPV' },
-                    { id: 'irr', label: 'Sisi IRR' },
-                    { id: 'pi', label: 'Sisi PI' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={focusMode === tab.id}
-                    data-testid={`switching-focus-${tab.id}`}
-                    onClick={() => setFocusMode(tab.id)}
-                    className={`relative px-2.5 py-1 rounded-[7px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      focusMode === tab.id
-                        ? 'text-[#1C1C1E] dark:text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-[#1C1C1E] dark:hover:text-white'
-                    }`}
-                  >
-                    {focusMode === tab.id && (
-                      <motion.span
-                        layoutId="bep-focus-tab-pill"
-                        transition={IOS_SPRING}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-[7px] bg-white dark:bg-[#1C1C1E] shadow-xs"
-                      />
-                    )}
-                    <span className="relative z-10">{tab.label}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                <span>
+              <div className="flex items-center gap-2 shrink-0 self-start">
+                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   Target:{' '}
                   <strong className="text-slate-700 dark:text-slate-200">
                     NPV {fmtMoney(effectiveTargetNpv, { compact: true })}
                   </strong>
                 </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <strong className="text-slate-700 dark:text-slate-200">
-                    IRR {effectiveTargetIrrPct.toFixed(1).replace('.', ',')}%
-                  </strong>
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <strong className="text-slate-700 dark:text-slate-200">
-                    PI {effectiveTargetPi.toFixed(2).replace('.', ',')}x
-                  </strong>
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomTargets((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[9px] text-xs font-medium bg-[#F2F2F7] dark:bg-[#2C2C2E] text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-[#3A3A3C] transition-colors shrink-0 cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Atur Target NPV</span>
+                </button>
               </div>
             </div>
 
@@ -453,43 +385,20 @@ export const BreakEvenSwitchingSection: React.FC<BreakEvenSwitchingSectionProps>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setTargetNpvInput(0);
-                        setIrrSpreadBuffer(0);
-                        setTargetPiInput(1.0);
-                      }}
+                      onClick={() => setTargetNpvInput(0)}
                       className={`px-2.5 py-1 rounded-[7px] text-xs font-medium border transition-colors cursor-pointer ${
                         isDefaultTargets
                           ? 'border-[#007AFF]/40 bg-[#EFF6FF] text-[#0055B3] dark:border-[#0A84FF]/50 dark:bg-[#112036] dark:text-[#64D2FF]'
                           : 'border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      Impas Standar (WACC · PI 1,00x)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTargetNpvInput(0);
-                        setIrrSpreadBuffer(3);
-                        setTargetPiInput(1.15);
-                      }}
-                      className={`px-2.5 py-1 rounded-[7px] text-xs font-medium border transition-colors cursor-pointer ${
-                        Math.abs(irrSpreadBuffer - 3) < 1e-6 && Math.abs(targetPiInput - 1.15) < 1e-6
-                          ? 'border-[#007AFF]/40 bg-[#EFF6FF] text-[#0055B3] dark:border-[#0A84FF]/50 dark:bg-[#112036] dark:text-[#64D2FF]'
-                          : 'border-black/[0.08] dark:border-white/[0.12] bg-white dark:bg-[#1C1C1E] text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      Margin Ketat (IRR +3% · PI 1,15x)
+                      Impas Standar (NPV = 0)
                     </button>
                   </div>
                   {!isDefaultTargets && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setTargetNpvInput(0);
-                        setIrrSpreadBuffer(0);
-                        setTargetPiInput(1.0);
-                      }}
+                      onClick={() => setTargetNpvInput(0)}
                       className="inline-flex items-center gap-1 text-xs font-medium text-[#007AFF] dark:text-[#64D2FF] hover:underline cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" aria-hidden="true" />
@@ -498,89 +407,25 @@ export const BreakEvenSwitchingSection: React.FC<BreakEvenSwitchingSectionProps>
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                  <label className="block">
-                    <span className="text-slate-600 dark:text-slate-300 block mb-1">
-                      Target Min. NPV (Rp)
-                    </span>
-                    <input
-                      type="number"
-                      step={10_000_000}
-                      value={targetNpvInput}
-                      onChange={(e) => setTargetNpvInput(Number(e.target.value) || 0)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-black/[0.1] dark:border-white/[0.14] bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white tabular-nums text-xs"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-600 dark:text-slate-300 block mb-1">
-                      Target Min. IRR (% · WACC {state.general.discountRate.toFixed(1)}%)
-                    </span>
-                    <input
-                      type="number"
-                      step={0.5}
-                      min={0}
-                      max={200}
-                      value={Number(effectiveTargetIrrPct.toFixed(2))}
-                      onChange={(e) => {
-                        const nextIrr = Math.max(0, Number(e.target.value) || 0);
-                        setIrrSpreadBuffer(nextIrr - state.general.discountRate);
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-black/[0.1] dark:border-white/[0.14] bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white tabular-nums text-xs"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-600 dark:text-slate-300 block mb-1">
-                      Target Min. PI (x)
-                    </span>
-                    <input
-                      type="number"
-                      step={0.05}
-                      min={0.5}
-                      max={10}
-                      value={targetPiInput}
-                      onChange={(e) =>
-                        setTargetPiInput(Math.max(0.5, Number(e.target.value) || 1.0))
-                      }
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-black/[0.1] dark:border-white/[0.14] bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white tabular-nums text-xs"
-                    />
-                  </label>
-                </div>
+                <label className="block text-xs max-w-xs">
+                  <span className="text-slate-600 dark:text-slate-300 block mb-1">
+                    Target Min. NPV (Rp)
+                  </span>
+                  <input
+                    type="number"
+                    step={10_000_000}
+                    value={targetNpvInput}
+                    onChange={(e) => setTargetNpvInput(Number(e.target.value) || 0)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-black/[0.1] dark:border-white/[0.14] bg-white dark:bg-[#1C1C1E] text-[#1C1C1E] dark:text-white tabular-nums text-xs"
+                  />
+                </label>
               </div>
             </CollapsibleContent>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="switching-values-grid">
               {report.switchingValues.map((item) => {
-                const activeView =
-                  focusMode === 'combined'
-                    ? {
-                        status: item.status,
-                        deltaPct: item.deltaPct,
-                        thresholdValuePct: item.thresholdValuePct,
-                        interpretation: item.interpretation,
-                        isSafeBuffer:
-                          item.status === 'always_feasible' ||
-                          (item.status === 'found' &&
-                            item.deltaPct !== null &&
-                            ((item.key === 'revenue' && item.deltaPct < 0) ||
-                              (item.key !== 'revenue' && item.deltaPct > 0))),
-                      }
-                    : item.criteria[focusMode];
-
+                const activeView = item.criteria.npv;
                 const badgeText = formatSwitchingValueBadge(item.key, activeView);
-                const criterionList = [
-                  item.criteria.npv,
-                  item.criteria.irr,
-                  item.criteria.pi,
-                ];
-
-                const bindingHint =
-                  focusMode === 'combined' && item.bindingCriteria.length > 0
-                    ? item.bindingCriteria.length === 3
-                      ? 'Seluruh sisi (NPV · IRR · PI) serempak'
-                      : `Pembatas terketat: ${item.bindingCriteria.map((c) => c.toUpperCase()).join(' · ')}`
-                    : focusMode !== 'combined'
-                      ? `Fokus ${item.criteria[focusMode].targetDisplay}`
-                      : '';
 
                 return (
                   <div
@@ -605,54 +450,24 @@ export const BreakEvenSwitchingSection: React.FC<BreakEvenSwitchingSectionProps>
                       </div>
 
                       <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                        <span className="text-base sm:text-lg font-bold font-kpi text-[#1C1C1E] dark:text-white">
+                        <span
+                          className={`text-base sm:text-lg font-bold font-kpi ${
+                            activeView.status === 'not_applicable'
+                              ? 'text-slate-500 dark:text-slate-400'
+                              : activeView.isSafeBuffer
+                                ? 'text-[#15803D] dark:text-[#30D158]'
+                                : 'text-[#C81E1E] dark:text-[#FF6961]'
+                          }`}
+                        >
                           {badgeText}
                         </span>
-                        {bindingHint && (
-                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 text-right">
-                            {bindingHint}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* 3-Criterion Breakdown: NPV · IRR · PI */}
-                      <div className="mt-2.5 pt-2 border-t border-black/[0.06] dark:border-white/[0.08] divide-y divide-black/[0.05] dark:divide-white/[0.06] text-xs">
-                        {criterionList.map((crit) => {
-                          const isFocused = focusMode === crit.criterion;
-                          const isBinding =
-                            focusMode === 'combined' && item.bindingCriteria.includes(crit.criterion);
-                          const valText = formatSwitchingValueBadge(item.key, crit);
-                          return (
-                            <div
-                              key={crit.criterion}
-                              className={`py-1 flex items-center justify-between gap-2 ${
-                                isFocused
-                                  ? 'font-semibold text-[#1C1C1E] dark:text-white'
-                                  : 'text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              <span className="truncate">
-                                Sisi {crit.label} ({crit.targetDisplay})
-                                {isBinding && item.bindingCriteria.length < 3 ? ' · Terketat' : ''}
-                              </span>
-                              <span
-                                className={`tabular-nums shrink-0 font-semibold ${
-                                  crit.status === 'not_applicable'
-                                    ? 'text-slate-400 dark:text-slate-500'
-                                    : crit.isSafeBuffer
-                                      ? 'text-[#15803D] dark:text-[#30D158]'
-                                      : 'text-[#C81E1E] dark:text-[#FF6961]'
-                                }`}
-                              >
-                                {valText}
-                              </span>
-                            </div>
-                          );
-                        })}
+                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 text-right tabular-nums">
+                          {activeView.targetDisplay}
+                        </span>
                       </div>
                     </div>
 
-                    <p className="mt-2 pt-1.5 border-t border-black/[0.05] dark:border-white/[0.06] text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    <p className="mt-2.5 pt-2 border-t border-black/[0.05] dark:border-white/[0.06] text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                       {activeView.interpretation}
                     </p>
                   </div>

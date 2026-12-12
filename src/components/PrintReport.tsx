@@ -146,20 +146,18 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
         </table>
       </div>
 
-      {/* Batas Aman Kelayakan (Switching Value: NPV, IRR & PI) */}
+      {/* Batas Aman Kelayakan (Switching Value: NPV) */}
       <div>
         <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-1.5">
-          Batas Aman Kelayakan (Switching Value: NPV, IRR &amp; Profitability Index)
+          Batas Aman Kelayakan (Switching Value: NPV)
         </h2>
         <table className="w-full border-collapse text-[10px] border border-slate-200">
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100">
               <th className="py-1 px-2 text-left">Variabel</th>
               <th className="py-1 px-2 text-right">Basis</th>
-              <th className="py-1 px-2 text-right">Sisi NPV (= 0)</th>
-              <th className="py-1 px-2 text-right">Sisi IRR (= {formatPercent(state.general.discountRate, 1)})</th>
-              <th className="py-1 px-2 text-right">Sisi PI (= 1,00x)</th>
-              <th className="py-1 px-2 text-left">Interpretasi Terketat</th>
+              <th className="py-1 px-2 text-right">Batas Aman (NPV = 0)</th>
+              <th className="py-1 px-2 text-left">Interpretasi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
@@ -167,16 +165,10 @@ export const PrintReport: React.FC<PrintReportProps> = ({ state, result, scenari
               <tr key={sw.key}>
                 <td className="py-1 px-2 font-semibold">{sw.label}</td>
                 <td className="py-1 px-2 text-right tabular-nums">{sw.baselineDisplay}</td>
-                <td className="py-1 px-2 text-right tabular-nums">
+                <td className="py-1 px-2 text-right tabular-nums font-semibold">
                   {formatPrintSwitchingVal(sw.key, sw.criteria.npv)}
                 </td>
-                <td className="py-1 px-2 text-right tabular-nums">
-                  {formatPrintSwitchingVal(sw.key, sw.criteria.irr)}
-                </td>
-                <td className="py-1 px-2 text-right tabular-nums">
-                  {formatPrintSwitchingVal(sw.key, sw.criteria.pi)}
-                </td>
-                <td className="py-1 px-2 text-slate-700">{sw.interpretation}</td>
+                <td className="py-1 px-2 text-slate-700">{sw.criteria.npv.interpretation}</td>
               </tr>
             ))}
           </tbody>
